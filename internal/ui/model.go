@@ -14,6 +14,7 @@ import (
 	"github.com/arthurdaquinosilva/harbor/internal/docker"
 	"github.com/arthurdaquinosilva/harbor/internal/engine"
 	"github.com/arthurdaquinosilva/tuikit/chrome"
+	"github.com/arthurdaquinosilva/tuikit/format"
 	"github.com/arthurdaquinosilva/tuikit/learn"
 	"github.com/arthurdaquinosilva/tuikit/style"
 	"github.com/arthurdaquinosilva/tuikit/widget"
@@ -96,7 +97,11 @@ type Model struct {
 
 	events     []docker.Event // newest last
 	eventsCh   <-chan docker.Event
-	eventsErr  error
+	eventsErrc <-chan error
+	eventsErr  error         // why the event stream stopped; nil while it runs
+	eventsGen  int           // tells a stream's messages from an older one's
+	eventsWait time.Duration // before the next reconnection
+	lastEvent  int64         // TimeNano of the newest event, to resume from
 	eventCur   widget.Cursor
 	eventsFilt string
 
@@ -202,10 +207,16 @@ type (
 		src      engine.Source
 		attempts []engine.Attempt
 	}
-	eventsStartMsg struct{ ch <-chan docker.Event }
-	eventsMsg      struct {
+	eventsStartMsg struct {
+		ch   <-chan docker.Event
+		errc <-chan error
+		gen  int
+	}
+	eventsMsg struct {
 		events []docker.Event
 		closed bool
+		err    error // why it closed
+		gen    int
 	}
 	logMsg struct {
 		gen   int
@@ -276,35 +287,62 @@ func (m Model) tickCmd() tea.Cmd {
 
 // startEvents subscribes to the engine's events, starting an hour back so
 // the Events tab and the explanations have some past to show.
+// startEvents subscribes to the engine's events: the last hour's at
+// first, and on reconnecting, those since the newest one harbor has (the
+// engine resolves since in seconds: addEvents drops the repeats).
 func (m Model) startEvents() tea.Cmd {
-	src, ctx, since := m.src, m.ctx, m.clock().Add(-time.Hour)
+	src, ctx, gen := m.src, m.ctx, m.eventsGen
+	since := m.clock().Add(-time.Hour)
+	if m.lastEvent != 0 {
+		since = time.Unix(0, m.lastEvent)
+	}
 	return func() tea.Msg {
-		ch, _ := src.Events(ctx, since)
-		return eventsStartMsg{ch}
+		ch, errc := src.Events(ctx, since)
+		return eventsStartMsg{ch: ch, errc: errc, gen: gen}
 	}
 }
 
-func waitEvents(ch <-chan docker.Event) tea.Cmd {
+func waitEvents(ch <-chan docker.Event, errc <-chan error, gen int) tea.Cmd {
 	return func() tea.Msg {
+		closed := func(batch []docker.Event) tea.Msg {
+			var err error
+			select {
+			case err = <-errc:
+			default:
+			}
+			if err == nil {
+				err = docker.ErrStreamEnded
+			}
+			return eventsMsg{events: batch, closed: true, err: err, gen: gen}
+		}
 		e, ok := <-ch
 		if !ok {
-			return eventsMsg{closed: true}
+			return closed(nil)
 		}
 		batch := []docker.Event{e}
 		for len(batch) < 500 {
 			select {
 			case e, ok := <-ch:
 				if !ok {
-					return eventsMsg{events: batch, closed: true}
+					return closed(batch)
 				}
 				batch = append(batch, e)
 			default:
-				return eventsMsg{events: batch}
+				return eventsMsg{events: batch, gen: gen}
 			}
 		}
-		return eventsMsg{events: batch}
+		return eventsMsg{events: batch, gen: gen}
 	}
 }
+
+// Reconnecting to the event stream waits eventsWaitMin, doubling after
+// each failure up to eventsWaitMax.
+const (
+	eventsWaitMin = time.Second
+	eventsWaitMax = 30 * time.Second
+)
+
+type eventsRetryMsg struct{ gen int }
 
 // maxEvents bounds the events kept in memory.
 const maxEvents = 2000
@@ -328,6 +366,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.retryCmd()
 		}
 		m.setSource(msg.src)
+		m.eventsGen++ // a new engine: forget the old one's stream
+		m.eventsErr, m.eventsWait = nil, 0
 		return m, tea.Batch(m.sampleCmd(), m.startEvents())
 	case tickMsg:
 		if m.paused || m.sampler == nil {
@@ -342,17 +382,36 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.tickCmd()
 
 	case eventsStartMsg:
-		m.eventsCh = msg.ch
-		if msg.ch == nil {
+		if msg.gen != m.eventsGen || msg.ch == nil {
 			return m, nil
 		}
-		return m, waitEvents(msg.ch)
+		m.eventsCh, m.eventsErrc = msg.ch, msg.errc
+		return m, waitEvents(msg.ch, msg.errc, msg.gen)
 	case eventsMsg:
+		if msg.gen != m.eventsGen {
+			return m, nil
+		}
+		if len(msg.events) > 0 {
+			if m.eventsErr != nil && m.sampler != nil {
+				// Back after a gap: what harbor knew about each container
+				// may be stale.
+				m.sampler.InvalidateAll()
+			}
+			m.eventsErr, m.eventsWait = nil, 0
+		}
 		m.addEvents(msg.events)
 		if msg.closed {
+			m.eventsErr = msg.err
+			m.eventsWait = min(max(2*m.eventsWait, eventsWaitMin), eventsWaitMax)
+			gen := m.eventsGen
+			return m, tea.Tick(m.eventsWait, func(time.Time) tea.Msg { return eventsRetryMsg{gen} })
+		}
+		return m, waitEvents(m.eventsCh, m.eventsErrc, msg.gen)
+	case eventsRetryMsg:
+		if msg.gen != m.eventsGen || m.src == nil {
 			return m, nil
 		}
-		return m, waitEvents(m.eventsCh)
+		return m, m.startEvents()
 
 	case logMsg:
 		if d := m.detail; d != nil && msg.gen == d.logGen {
@@ -432,6 +491,7 @@ func (m *Model) apply(s *engine.Snapshot) {
 }
 
 func (m *Model) addEvents(es []docker.Event) {
+	es = m.newEvents(es)
 	for _, e := range es {
 		if e.Type == "container" && m.sampler != nil {
 			switch strings.SplitN(e.Action, ":", 2)[0] {
@@ -445,6 +505,32 @@ func (m *Model) addEvents(es []docker.Event) {
 	if over := len(m.events) - maxEvents; over > 0 {
 		m.events = m.events[over:]
 	}
+}
+
+// newEvents drops events harbor already has: a resumed stream repeats
+// those of the second it resumes from.
+func (m *Model) newEvents(es []docker.Event) []docker.Event {
+	out := es[:0:0]
+	for _, e := range es {
+		if e.TimeNano < m.lastEvent || (e.TimeNano == m.lastEvent && m.hasEvent(e)) {
+			continue
+		}
+		out = append(out, e)
+	}
+	for _, e := range out {
+		m.lastEvent = max(m.lastEvent, e.TimeNano)
+	}
+	return out
+}
+
+// hasEvent reports whether e is among the newest events harbor has.
+func (m *Model) hasEvent(e docker.Event) bool {
+	for i := len(m.events) - 1; i >= 0 && m.events[i].TimeNano >= e.TimeNano; i-- {
+		if o := m.events[i]; o.TimeNano == e.TimeNano && o.Action == e.Action && o.Actor.ID == e.Actor.ID {
+			return true
+		}
+	}
+	return false
 }
 
 // containerEvents returns the recent events about one container, oldest
@@ -463,13 +549,30 @@ func (m *Model) setStatus(s string, isErr bool) {
 	m.status, m.statusErr, m.statusUntil = s, isErr, m.clock().Add(4*time.Second)
 }
 
+// minLearnWidth is the narrowest the Learn text is laid out.
+const minLearnWidth = 20
+
 func (m *Model) resizeLearn() {
 	bw, bh := chrome.BodySize(m.w, m.h)
 	m.learn.Width, m.learn.Height = max(0, widget.CardInner(bw)), max(0, widget.CardBody(bh))
 	// Below chrome's minimum size the frame says the terminal is too
-	// small, but the text is laid out anyway: give it room to wrap.
-	m.learn.SetContent(learn.Render("What harbor shows, where Docker keeps it, and why the numbers behave as they do.", topics, max(m.learn.Width, chrome.MinWidth)))
+	// small, but the text is laid out anyway, and learn.Render needs a
+	// few columns to wrap in.
+	m.learn.SetContent(learnText(m.learn.Width))
 }
+
+// learnText is the Learn view's text for a viewport w wide.
+func learnText(w int) string {
+	w = max(w, minLearnWidth)
+	// learn.Render (tuikit v0.3.0) does not wrap the intro: wrap it here.
+	var intro []string
+	for _, l := range format.Wrap(learnIntro, w) {
+		intro = append(intro, style.S.Muted.Render(l))
+	}
+	return strings.Join(intro, "\n") + "\n\n" + learn.Render("", topics, w)
+}
+
+const learnIntro = "What harbor shows, where Docker keeps it, and why the numbers behave as they do."
 
 func (m *Model) switchTab(t tab) tea.Cmd {
 	m.tab, m.help, m.detail, m.layersFocus = t, false, nil, false

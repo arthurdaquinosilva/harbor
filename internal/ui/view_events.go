@@ -66,15 +66,31 @@ func (m Model) eventsLayout(w, h int) (side bool, listH, explH int) {
 
 func (m Model) eventRows() int {
 	bw, bh := m.bodySize()
-	_, lh, _ := m.eventsLayout(bw, bh)
-	return max(0, widget.CardBody(lh))
+	side, lh, _ := m.eventsLayout(bw, bh)
+	lw := bw
+	if side {
+		lw = m.eventListWidth(bw)
+	}
+	return eventListRows(widget.CardBody(lh), len(m.eventsNote(widget.CardInner(lw))))
 }
+
+// eventListRows is how many events fit in a list body rows tall, with a
+// note of noteN lines above them when it fits.
+func eventListRows(rows, noteN int) int {
+	if noteN > 0 && noteN+2 < rows {
+		return rows - noteN - 1
+	}
+	return max(0, rows)
+}
+
+// eventListWidth is the event list's width beside the explanation.
+func (m Model) eventListWidth(w int) int { return layout.Split(w, 0.6, 0.4)[0] }
 
 func (m Model) viewEvents(w, h int) string {
 	side, listH, explH := m.eventsLayout(w, h)
 	if side {
-		ws := layout.Split(w, 0.6, 0.4)
-		return layout.Row(m.eventList(ws[0], listH), m.eventExplain(ws[1], explH))
+		lw := m.eventListWidth(w)
+		return layout.Row(m.eventList(lw, listH), m.eventExplain(w-lw-layout.GapX, explH))
 	}
 	if explH == 0 {
 		return m.eventList(w, h)
@@ -86,10 +102,15 @@ func (m Model) eventList(w, h int) string {
 	evs := m.visibleEvents()
 	inner := widget.CardInner(w)
 	rows := widget.CardBody(h)
+	var body []string
+	note := m.eventsNote(inner)
+	if n := eventListRows(rows, len(note)); n < rows {
+		body = append(note, "")
+		rows = n
+	}
 	cur := m.eventCur
 	cur.Scroll(len(evs), rows)
 	now := m.now()
-	var body []string
 	for i := cur.Offset; i < len(evs) && i < cur.Offset+rows; i++ {
 		line := eventLine(evs[i], m.events, now, true, inner)
 		if i == cur.Pos {
@@ -109,7 +130,24 @@ func (m Model) eventList(w, h int) string {
 		}
 	}
 	info := style.S.Muted.Render("GET /events") + sep() + style.S.Subtle.Render(fmt.Sprint(len(evs))) + style.S.Muted.Render(" since "+m.clock().Add(-time.Hour).Local().Format("15:04"))
+	if m.eventsErr != nil {
+		info = style.FG(style.C.Yellow).Render("○ reconnecting") + sep() + info
+	}
 	return widget.Card("Events", info, body, w, h, true)
+}
+
+// eventsNote says, when the event stream stopped, why and what harbor does
+// about it.
+func (m Model) eventsNote(w int) []string {
+	if m.eventsErr == nil {
+		return nil
+	}
+	msg := "The event stream stopped: " + sanitize(m.eventsErr.Error()) + ". harbor reconnects on its own and fetches what it missed."
+	var out []string
+	for _, l := range format.Wrap(msg, w) {
+		out = append(out, style.FG(style.C.Yellow).Render(l))
+	}
+	return out
 }
 
 // eventExplain explains the selected event: for a container's death, the

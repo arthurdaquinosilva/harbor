@@ -2,10 +2,13 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/charmbracelet/x/term"
@@ -73,10 +76,46 @@ func (s *shell) Run() error {
 	go func() {
 		io.Copy(sess.Conn, cr)
 	}()
-	_, err = io.Copy(s.stdout, sess.Conn)
+	head := &headWriter{max: 1024}
+	_, copyErr := io.Copy(io.MultiWriter(s.stdout, head), sess.Conn)
 	cr.Cancel()
-	if ei, ierr := s.live.InspectExec(s.ctx, sess.ID); ierr == nil && ei.ExitCode != 0 && ei.ExitCode != 130 {
-		return fmt.Errorf("the shell exited with code %d", ei.ExitCode)
+	ei, ierr := s.live.InspectExec(s.ctx, sess.ID)
+	if s.ctx.Err() != nil {
+		return nil // harbor is quitting
+	}
+	return shellOutcome(s.name, head.b, ei.ExitCode, ierr, copyErr)
+}
+
+// shellOutcome says how a shell session ended, from the start of what it
+// printed, its exit code (when the engine could say), and the error that
+// ended the copy from it, if any. nil means it ended as shells do.
+func shellOutcome(name string, head []byte, code int, inspectErr, copyErr error) error {
+	out := string(head)
+	switch {
+	case copyErr != nil && !errors.Is(copyErr, net.ErrClosed):
+		return fmt.Errorf("lost the connection to the engine (%v): the shell may still be running in %s", copyErr, name)
+	case inspectErr != nil:
+		return fmt.Errorf("the session ended, and the engine stopped answering: %v", inspectErr)
+	case (code == 126 || code == 127) && strings.Contains(out, "OCI runtime") && strings.Contains(out, "sh"):
+		// The runtime could not start /bin/sh: the error is the session's
+		// only output.
+		return fmt.Errorf("%s has no shell: its image has no /bin/sh, only the program it runs (a distroless or scratch image)", name)
+	case code != 0 && code != 130:
+		// An interactive shell exits with its last command's status.
+		return fmt.Errorf("the shell exited with code %d", code)
 	}
 	return nil
+}
+
+// headWriter keeps the first max bytes written to it.
+type headWriter struct {
+	b   []byte
+	max int
+}
+
+func (h *headWriter) Write(p []byte) (int, error) {
+	if n := h.max - len(h.b); n > 0 {
+		h.b = append(h.b, p[:min(n, len(p))]...)
+	}
+	return len(p), nil
 }

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -117,7 +118,9 @@ func (c *Client) Events(ctx context.Context, since time.Time) (<-chan Event, <-c
 		}
 		resp, err := c.do(ctx, c.stream, http.MethodGet, "/events", q, nil)
 		if err != nil {
-			errc <- err
+			if ctx.Err() == nil { // not the caller giving up
+				errc <- err
+			}
 			return
 		}
 		defer resp.Body.Close()
@@ -134,9 +137,18 @@ func (c *Client) Events(ctx context.Context, since time.Time) (<-chan Event, <-c
 				return
 			}
 		}
-		if err := sc.Err(); err != nil && ctx.Err() == nil {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := sc.Err(); err != nil {
 			errc <- err
+		} else {
+			errc <- ErrStreamEnded
 		}
 	}()
 	return out, errc
 }
+
+// ErrStreamEnded is what Events reports when the engine closes the
+// stream: it was restarted, or its VM went to sleep.
+var ErrStreamEnded = errors.New("the engine closed the event stream")

@@ -144,6 +144,14 @@ func (s *Sampler) Invalidate(id string) {
 	s.mu.Unlock()
 }
 
+// InvalidateAll drops every cached inspect, as after a gap in the events
+// that would have invalidated them one by one.
+func (s *Sampler) InvalidateAll() {
+	s.mu.Lock()
+	clear(s.inspect)
+	s.mu.Unlock()
+}
+
 // statsWorkers bounds concurrent stats requests: each one makes the daemon
 // read a cgroup's files, and a host with 200 containers should not get 200
 // requests at once.

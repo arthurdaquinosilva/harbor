@@ -10,6 +10,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
 
 	"github.com/arthurdaquinosilva/harbor/internal/docker"
@@ -262,6 +263,19 @@ func TestTinyTerminals(t *testing.T) {
 				d := press(tm.(Model), "enter")
 				_ = d.(Model).View()
 			}()
+		}
+	}
+}
+
+// Cards cut lines that are too long, so frametest cannot see text laid out
+// wider than its card: check the Learn text fits the viewport it is in.
+func TestLearnTextFits(t *testing.T) {
+	for _, sz := range frametest.Sizes {
+		m := demoModel(sz[0], sz[1])
+		for i, l := range strings.Split(learnText(m.learn.Width), "\n") {
+			if w := ansi.StringWidth(strings.TrimRight(ansi.Strip(l), " ")); w > m.learn.Width {
+				t.Fatalf("%dx%d: line %d is %d wide, the viewport %d: %q", sz[0], sz[1], i, w, m.learn.Width, ansi.Strip(l))
+			}
 		}
 	}
 }

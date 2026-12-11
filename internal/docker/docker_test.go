@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -183,6 +184,13 @@ func TestLive(t *testing.T) {
 			continue
 		}
 		s, err := c.Stats(ctx, ct.ID)
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && apiErr.Status == http.StatusConflict {
+			// It stopped since the list: a crash loop (hog) does that
+			// several times a second on Podman, which restarts at once.
+			t.Logf("%-10s stopped since the list: %v", ct.Name(), err)
+			continue
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -204,7 +212,7 @@ func TestLive(t *testing.T) {
 		}
 		lr.Close()
 	}
-	ex, err := c.Exec(ctx, firstRunning(cs), []string{"sh", "-c", "echo hi-from-exec; exit 7"}, 24, 80)
+	ex, err := c.Exec(ctx, shellContainer(cs), []string{"sh", "-c", "echo hi-from-exec; exit 7"}, 24, 80)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,13 +224,21 @@ func TestLive(t *testing.T) {
 	}
 }
 
-func firstRunning(cs []Container) string {
+// shellContainer picks a running container to exec into: web (make
+// fixtures) if there is one, otherwise any running container but noshell,
+// whose image has no shell.
+func shellContainer(cs []Container) string {
+	id := ""
 	for _, c := range cs {
-		if c.State == "running" {
+		switch {
+		case c.State != "running" || c.Name() == "noshell":
+		case c.Name() == "web":
 			return c.ID
+		case id == "":
+			id = c.ID
 		}
 	}
-	return ""
+	return id
 }
 
 func TestImageName(t *testing.T) {
@@ -238,5 +254,50 @@ func TestImageName(t *testing.T) {
 		if got := tc.im.Name(); got != tc.want {
 			t.Errorf("%+v: %q, want %q", tc.im, got, tc.want)
 		}
+	}
+}
+
+// An event stream the engine closes reports ErrStreamEnded, so the caller
+// knows to reconnect; one the caller cancels reports nothing.
+func TestEventsReportAnEndedStream(t *testing.T) {
+	block := make(chan struct{})
+	defer close(block)
+	sock := fakeEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/_ping":
+			w.Header().Set("Api-Version", "1.54")
+			w.Write([]byte("OK"))
+		case r.URL.Query().Get("since") == "1":
+			w.Write([]byte(`{"Type":"container","Action":"start","timeNano":1000000000}` + "\n"))
+		default: // stays open until the test ends
+			w.(http.Flusher).Flush()
+			select {
+			case <-block:
+			case <-r.Context().Done():
+			}
+		}
+	}))
+	c, err := Dial(context.Background(), sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, errc := c.Events(context.Background(), time.Unix(1, 0))
+	var n int
+	for range ch {
+		n++
+	}
+	if err := <-errc; n != 1 || !errors.Is(err, ErrStreamEnded) {
+		t.Errorf("closed by the engine: %d events, err %v", n, err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	ch, errc = c.Events(ctx, time.Unix(2, 0))
+	cancel()
+	for range ch {
+	}
+	select {
+	case err := <-errc:
+		t.Errorf("cancelled by the caller, yet: %v", err)
+	default:
 	}
 }

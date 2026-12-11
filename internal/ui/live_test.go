@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -92,4 +93,33 @@ func TestLiveFrames(t *testing.T) {
 	show("images", press(tm, "2"))
 	show("volumes", press(tm, "3"))
 	show("events", press(tm, "4"))
+}
+
+// TestLiveShellOutcome runs a shell in noshell (make fixtures), whose image
+// has nothing but its program, and checks harbor says so.
+func TestLiveShellOutcome(t *testing.T) {
+	if os.Getenv("HARBOR_LIVE") == "" {
+		t.Skip("set HARBOR_LIVE=1 to use the local engine")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	live, tries := engine.Connect(ctx, "")
+	if live == nil {
+		t.Fatalf("no engine: %+v", tries)
+	}
+	sess, err := live.Exec(ctx, "noshell", docker.DefaultShell, 24, 80)
+	if docker.IsNotFound(err) {
+		t.Skip("no noshell container: make fixtures")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := &headWriter{max: 1024}
+	_, copyErr := io.Copy(head, sess.Conn)
+	sess.Conn.Close()
+	ei, ierr := live.InspectExec(ctx, sess.ID)
+	err = shellOutcome("noshell", head.b, ei.ExitCode, ierr, copyErr)
+	if err == nil || !strings.Contains(err.Error(), "noshell has no shell") {
+		t.Errorf("outcome %v, from exit %d and %q", err, ei.ExitCode, head.b)
+	}
 }

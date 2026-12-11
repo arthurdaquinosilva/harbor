@@ -75,6 +75,8 @@ func (m Model) header() chrome.Header {
 			state = style.FG(style.C.Red).Render("●") + style.S.Muted.Render(" engine not answering")
 		case m.paused:
 			state = style.FG(style.C.Yellow).Render("‖") + style.S.Muted.Render(" paused")
+		case m.eventsErr != nil:
+			state = style.FG(style.C.Yellow).Render("●") + style.S.Muted.Render(" live, events reconnecting")
 		}
 		status = append(status, state)
 	}
