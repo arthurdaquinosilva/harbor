@@ -16,6 +16,15 @@ import (
 	"github.com/arthurdaquinosilva/tuikit/widget"
 )
 
+// Columns of the images table.
+const (
+	imName = iota
+	imSize
+	imBar
+	imAge
+	imUsed
+)
+
 func explainFirst(m Model, c *engine.Container) explain.Finding {
 	if fs := explain.Container(c, m.containerEvents(c.ID), m.snap); len(fs) > 0 {
 		return fs[0]
@@ -40,7 +49,7 @@ func (m Model) imagesLayout(w, h int) (side bool, tableW, tableH, layersW, layer
 func (m Model) imageRows() int {
 	bw, bh := m.bodySize()
 	_, _, th, _, _ := m.imagesLayout(bw, bh)
-	return tableRows(th)
+	return widget.TableRows(th, 0)
 }
 
 func (m Model) layerRows() int {
@@ -77,15 +86,15 @@ func (m Model) imageTable(w, h int) string {
 		largest = max(largest, im.Size)
 		total += im.Size
 	}
-	cols := []column{
-		{id: "name", title: "IMAGE", w: 16, flex: true},
-		{id: "size", title: "SIZE▼", w: 8, right: true},
-		{id: "bar", w: 10, prio: 3},
-		{id: "age", title: "CREATED", w: 9, right: true, prio: 2},
-		{id: "used", title: "USED BY", w: 7, right: true, prio: 4},
+	cols := []widget.Column{
+		{ID: imName, Title: "IMAGE", Width: 16, Flex: true},
+		{ID: imSize, Title: "SIZE▼", Active: true, Width: 8, Right: true},
+		{ID: imBar, Width: 10, Prio: 3},
+		{ID: imAge, Title: "CREATED", Width: 9, Right: true, Prio: 2},
+		{ID: imUsed, Title: "USED BY", Width: 7, Right: true, Prio: 4},
 	}
 	now := m.now()
-	cell := func(i int, c column, sel bool) string {
+	cell := func(i int, c widget.Column, sel bool) string {
 		im := m.images[i]
 		paint := func(s string, st func(...string) string) string {
 			if sel {
@@ -93,24 +102,24 @@ func (m Model) imageTable(w, h int) string {
 			}
 			return st(s)
 		}
-		switch c.id {
-		case "name":
+		switch c.ID {
+		case imName:
 			n := shortImage(im.Name())
 			if strings.Contains(n, "<none>") {
 				return paint(n, style.S.Muted.Render)
 			}
 			return paint(n, style.S.Text.Render)
-		case "size":
+		case imSize:
 			return paint(format.BytesShort(uint64(im.Size)), style.S.Subtle.Render)
-		case "bar":
+		case imBar:
 			f := float64(im.Size) / float64(max(largest, 1))
 			if sel {
-				return plainBar(f, c.w)
+				return widget.PlainBar(f, c.Width)
 			}
-			return widget.Bar(f, c.w, colImages)
-		case "age":
+			return widget.Bar(f, c.Width, colImages)
+		case imAge:
 			return paint(shortAgo(time.Unix(im.Created, 0), now), style.S.Muted.Render)
-		case "used":
+		case imUsed:
 			if im.Containers <= 0 {
 				return paint(dash, style.S.Faint.Render)
 			}
@@ -120,8 +129,8 @@ func (m Model) imageTable(w, h int) string {
 	}
 	info := style.S.Subtle.Render(fmt.Sprint(len(m.images))) + style.S.Muted.Render(" images") + sep() +
 		style.S.Muted.Render(format.Bytes(uint64(total))+" listed")
-	return drawTable(tableSpec{title: "Images", info: info, cols: cols, n: len(m.images), cell: cell,
-		empty: "No images. docker pull alpine", focused: !m.layersFocus}, m.icur, w, h)
+	t := widget.Table{Columns: cols, Rows: len(m.images), Cell: cell, Cursor: m.icur, Empty: "No images. docker pull alpine"}
+	return t.Render("Images", info, w, h, !m.layersFocus)
 }
 
 // shortAgo is a compact age: "5h", "3d", "2mo".
@@ -171,7 +180,7 @@ func (m Model) layersCard(w, h int) string {
 
 	sizeW, barW := 9, min(12, inner/6)
 	rows := max(0, widget.CardBody(h)-3)
-	off := max(0, min(m.lcur.offset, len(steps)-rows))
+	off := max(0, min(m.lcur.Offset, len(steps)-rows))
 	for _, s := range steps[off:min(len(steps), off+rows)] {
 		instr, rest := splitInstruction(s.CreatedBy)
 		var size, bar string

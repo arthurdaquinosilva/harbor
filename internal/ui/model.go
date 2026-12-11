@@ -91,11 +91,11 @@ type Model struct {
 	events     []docker.Event // newest last
 	eventsCh   <-chan docker.Event
 	eventsErr  error
-	eventCur   cursor
+	eventCur   widget.Cursor
 	eventsFilt string
 
 	// Containers tab.
-	ccur     cursor
+	ccur     widget.Cursor
 	selID    string
 	filter   string
 	sortBy   sortKey
@@ -108,16 +108,16 @@ type Model struct {
 	// Images tab.
 	images      []docker.Image
 	imagesErr   error
-	icur        cursor
+	icur        widget.Cursor
 	layers      map[string][]docker.HistoryItem
 	layersFocus bool
-	lcur        cursor
+	lcur        widget.Cursor
 
 	// Volumes tab.
 	du      *docker.DiskUsage
 	duErr   error
 	duBusy  bool
-	vcur    cursor
+	vcur    widget.Cursor
 	duTaken time.Time
 
 	learn viewport.Model
@@ -524,8 +524,8 @@ func sortImages(is []docker.Image) {
 }
 
 func (m Model) selectedImage() *docker.Image {
-	if m.icur.pos < len(m.images) {
-		return &m.images[m.icur.pos]
+	if m.icur.Pos < len(m.images) {
+		return &m.images[m.icur.Pos]
 	}
 	return nil
 }
@@ -572,16 +572,16 @@ func (m *Model) rebuildRows() {
 	for _, c := range list {
 		m.rowIDs = append(m.rowIDs, c.ID)
 	}
-	m.ccur.pos = 0
+	m.ccur.Pos = 0
 	for i, id := range m.rowIDs {
 		if id == m.selID {
-			m.ccur.pos = i
+			m.ccur.Pos = i
 		}
 	}
 	if len(m.rowIDs) > 0 {
-		m.selID = m.rowIDs[m.ccur.pos]
+		m.selID = m.rowIDs[m.ccur.Pos]
 	}
-	m.ccur.scroll(len(m.rowIDs), m.containerRows())
+	m.ccur.Scroll(len(m.rowIDs), m.containerRows())
 }
 
 func (m Model) rows() []*engine.Container {
@@ -602,9 +602,9 @@ func (m Model) selected() *engine.Container {
 }
 
 func (m *Model) moveContainer(d int) {
-	m.ccur.move(d, len(m.rowIDs), m.containerRows())
-	if m.ccur.pos < len(m.rowIDs) {
-		m.selID = m.rowIDs[m.ccur.pos]
+	m.ccur.Move(d, len(m.rowIDs), m.containerRows())
+	if m.ccur.Pos < len(m.rowIDs) {
+		m.selID = m.rowIDs[m.ccur.Pos]
 	}
 }
 

@@ -87,12 +87,12 @@ func (m Model) eventList(w, h int) string {
 	inner := widget.CardInner(w)
 	rows := widget.CardBody(h)
 	cur := m.eventCur
-	cur.scroll(len(evs), rows)
+	cur.Scroll(len(evs), rows)
 	now := m.now()
 	var body []string
-	for i := cur.offset; i < len(evs) && i < cur.offset+rows; i++ {
+	for i := cur.Offset; i < len(evs) && i < cur.Offset+rows; i++ {
 		line := eventLine(evs[i], m.events, now, true, inner)
-		if i == cur.pos {
+		if i == cur.Pos {
 			text, _ := explain.EventIn(evs[i], m.events)
 			plain := evs[i].When().Local().Format("15:04:05") + "  ● " + layout.Fit(explain.Subject(evs[i]), 14) + "  " + text
 			line = style.Selected().Render(layout.Fit(plain, inner))
@@ -116,10 +116,10 @@ func (m Model) eventList(w, h int) string {
 // meaning of its exit code.
 func (m Model) eventExplain(w, h int) string {
 	evs := m.visibleEvents()
-	if m.eventCur.pos >= len(evs) {
+	if m.eventCur.Pos >= len(evs) {
 		return widget.Card("What it means", "", nil, w, h, false)
 	}
-	e := evs[m.eventCur.pos]
+	e := evs[m.eventCur.Pos]
 	inner := widget.CardInner(w)
 	text, lvl := explain.EventIn(e, m.events)
 	body := []string{style.FG(levelColor(lvl)).Render("●") + " " + style.S.Bold.Render(explain.Subject(e)+": "+text), ""}

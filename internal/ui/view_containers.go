@@ -17,6 +17,23 @@ import (
 
 // containersLayout splits the body between the table and the selected
 // container's cards. Both drawing and mouse hit-testing use it.
+
+// Columns of the containers table.
+const (
+	ccState = iota
+	ccName
+	ccImage
+	ccCpu
+	ccCpuBar
+	ccMem
+	ccMemBar
+	ccLimit
+	ccNet
+	ccDisk
+	ccPorts
+	ccStatus
+)
+
 func (m Model) containersLayout(w, h int) (tableH, cardsH int) {
 	if h < 22 {
 		return h, 0
@@ -30,7 +47,7 @@ func (m Model) containersLayout(w, h int) (tableH, cardsH int) {
 func (m Model) containerRows() int {
 	bw, bh := m.bodySize()
 	tableH, _ := m.containersLayout(bw, bh)
-	return tableRows(tableH)
+	return widget.TableRows(tableH, 0)
 }
 
 // containerTableGeometry is the screen row of the first table row and how
@@ -58,28 +75,29 @@ func (m Model) viewContainers(w, h int) string {
 func (m Model) containerTable(w, h int) string {
 	rows := m.rows()
 	ncpu := m.snap.Info.NCPU
-	cols := []column{
-		{id: "state", w: 1, prio: 0},
-		{id: "name", title: "NAME", w: 12, flex: true},
-		{id: "image", title: "IMAGE", w: 16, prio: 4},
-		{id: "cpu", title: "CPU", w: 5, right: true},
-		{id: "cpubar", w: 8, prio: 6},
-		{id: "mem", title: "MEMORY", w: 6, right: true},
-		{id: "membar", w: 8, prio: 5},
-		{id: "limit", title: "LIMIT", w: 6, right: true, prio: 7},
-		{id: "net", title: "NET I/O", w: 7, right: true, prio: 8},
-		{id: "disk", title: "DISK I/O", w: 8, right: true, prio: 8},
-		{id: "ports", title: "PORTS", w: 11, prio: 9},
-		{id: "status", title: "STATUS", w: 26, prio: 1},
+	cols := []widget.Column{
+		{ID: ccState, Width: 1, Prio: 0},
+		{ID: ccName, Title: "NAME", Width: 12, Flex: true},
+		{ID: ccImage, Title: "IMAGE", Width: 16, Prio: 4},
+		{ID: ccCpu, Title: "CPU", Width: 5, Right: true},
+		{ID: ccCpuBar, Width: 8, Prio: 6},
+		{ID: ccMem, Title: "MEMORY", Width: 6, Right: true},
+		{ID: ccMemBar, Width: 8, Prio: 5},
+		{ID: ccLimit, Title: "LIMIT", Width: 6, Right: true, Prio: 7},
+		{ID: ccNet, Title: "NET I/O", Width: 7, Right: true, Prio: 8},
+		{ID: ccDisk, Title: "DISK I/O", Width: 8, Right: true, Prio: 8},
+		{ID: ccPorts, Title: "PORTS", Width: 11, Prio: 9},
+		{ID: ccStatus, Title: "STATUS", Width: 26, Prio: 1},
 	}
 	if s := m.sortBy; s != sortName {
 		for i := range cols {
-			if (s == sortCPU && cols[i].id == "cpu") || (s == sortMem && cols[i].id == "mem") {
-				cols[i].title += "▼"
+			if (s == sortCPU && cols[i].ID == ccCpu) || (s == sortMem && cols[i].ID == ccMem) {
+				cols[i].Active = true
+				cols[i].Title += "▼"
 			}
 		}
 	}
-	cell := func(i int, col column, sel bool) string {
+	cell := func(i int, col widget.Column, sel bool) string {
 		c := rows[i]
 		paint := func(s string, color lipgloss.Color) string {
 			if sel {
@@ -87,57 +105,57 @@ func (m Model) containerTable(w, h int) string {
 			}
 			return style.FG(color).Render(s)
 		}
-		switch col.id {
-		case "state":
+		switch col.ID {
+		case ccState:
 			return paint(stateGlyph(c), stateColor(c.State, exitCode(c)))
-		case "name":
+		case ccName:
 			return paint(sanitize(c.Name()), style.C.Text)
-		case "image":
-			return paint(format.Truncate(shortImage(c.Image), col.w), style.C.Muted)
-		case "cpu":
+		case ccImage:
+			return paint(format.Truncate(shortImage(c.Image), col.Width), style.C.Muted)
+		case ccCpu:
 			if !c.Primed {
 				return paint(dash, style.C.Faint)
 			}
 			return paint(format.Percent(c.CPU*100), cpuColor(c.CPUFrac(ncpu)))
-		case "cpubar":
+		case ccCpuBar:
 			if !c.Primed {
 				return ""
 			}
 			if sel {
-				return plainBar(c.CPUFrac(ncpu), col.w)
+				return widget.PlainBar(c.CPUFrac(ncpu), col.Width)
 			}
-			return widget.Bar(c.CPUFrac(ncpu), col.w, cpuColor(c.CPUFrac(ncpu)))
-		case "mem":
+			return widget.Bar(c.CPUFrac(ncpu), col.Width, cpuColor(c.CPUFrac(ncpu)))
+		case ccMem:
 			if !c.Sampled {
 				return paint(dash, style.C.Faint)
 			}
 			return paint(format.BytesShort(c.Mem), style.C.Text)
-		case "membar":
+		case ccMemBar:
 			if !c.Sampled {
 				return ""
 			}
 			if sel {
-				return plainBar(c.MemFrac(), col.w)
+				return widget.PlainBar(c.MemFrac(), col.Width)
 			}
-			return widget.Bar(c.MemFrac(), col.w, style.Severity(c.MemFrac()))
-		case "limit":
+			return widget.Bar(c.MemFrac(), col.Width, style.Severity(c.MemFrac()))
+		case ccLimit:
 			if !c.MemLimitSet {
 				return paint(dash, style.C.Faint)
 			}
 			return paint(format.BytesShort(c.MemLimit), style.C.Muted)
-		case "net":
+		case ccNet:
 			if !c.Primed {
 				return ""
 			}
 			return paint(format.RateShort(c.RxBps+c.TxBps), style.C.Subtle)
-		case "disk":
+		case ccDisk:
 			if !c.Primed {
 				return ""
 			}
 			return paint(format.RateShort(c.ReadBps+c.WriteBps), style.C.Subtle)
-		case "ports":
+		case ccPorts:
 			return paint(portsShort(c), style.C.Muted)
-		case "status":
+		case ccStatus:
 			s, color := m.statusText(c)
 			return paint(s, color)
 		}
@@ -158,7 +176,8 @@ func (m Model) containerTable(w, h int) string {
 	if m.filter != "" {
 		empty = fmt.Sprintf("No container matches %q.", m.filter)
 	}
-	return drawTable(tableSpec{title: "Containers", info: info, cols: cols, n: len(rows), cell: cell, empty: empty, focused: true}, m.ccur, w, h)
+	t := widget.Table{Columns: cols, Rows: len(rows), Cell: cell, Cursor: m.ccur, Empty: empty}
+	return t.Render("Containers", info, w, h, true)
 }
 
 // shortImage drops the default registry Podman spells out:

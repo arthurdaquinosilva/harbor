@@ -14,6 +14,16 @@ import (
 )
 
 // volumes lists the volumes, largest first.
+
+// Columns of the volumes table.
+const (
+	volName = iota
+	volSize
+	volBar
+	volUsed
+	volDriver
+)
+
 func (m Model) volumes() []docker.Volume {
 	if m.du == nil {
 		return nil
@@ -47,7 +57,7 @@ func (m Model) volumesLayout(h int) (topH, tableH int) {
 func (m Model) volumeRows() int {
 	_, bh := m.bodySize()
 	_, th := m.volumesLayout(bh)
-	return tableRows(th)
+	return widget.TableRows(th, 0)
 }
 
 func (m Model) viewVolumes(w, h int) string {
@@ -127,10 +137,10 @@ func (m Model) mountedBy(name string) []string {
 
 func (m Model) volumeCard(w, h int) string {
 	vs := m.volumes()
-	if m.vcur.pos >= len(vs) {
+	if m.vcur.Pos >= len(vs) {
 		return widget.Card("Volume", "", nil, w, h, false)
 	}
-	v := vs[m.vcur.pos]
+	v := vs[m.vcur.Pos]
 	kv := func(label, value string) string { return style.S.Muted.Render(layout.Fit(label, 12)) + value }
 	used := m.mountedBy(v.Name)
 	usedS := style.S.Muted.Render("no container")
@@ -165,14 +175,14 @@ func (m Model) volumeTable(w, h int) string {
 			largest = max(largest, v.UsageData.Size)
 		}
 	}
-	cols := []column{
-		{id: "name", title: "VOLUME", w: 16, flex: true},
-		{id: "size", title: "SIZE▼", w: 8, right: true},
-		{id: "bar", w: 10, prio: 3},
-		{id: "used", title: "MOUNTED BY", w: 22, prio: 2},
-		{id: "driver", title: "DRIVER", w: 6, prio: 4},
+	cols := []widget.Column{
+		{ID: volName, Title: "VOLUME", Width: 16, Flex: true},
+		{ID: volSize, Title: "SIZE▼", Active: true, Width: 8, Right: true},
+		{ID: volBar, Width: 10, Prio: 3},
+		{ID: volUsed, Title: "MOUNTED BY", Width: 22, Prio: 2},
+		{ID: volDriver, Title: "DRIVER", Width: 6, Prio: 4},
 	}
-	cell := func(i int, c column, sel bool) string {
+	cell := func(i int, c widget.Column, sel bool) string {
 		v := vs[i]
 		paint := func(s string, st func(...string) string) string {
 			if sel {
@@ -180,33 +190,33 @@ func (m Model) volumeTable(w, h int) string {
 			}
 			return st(s)
 		}
-		switch c.id {
-		case "name":
+		switch c.ID {
+		case volName:
 			if shortVolume(v.Name) != v.Name {
 				return paint(shortVolume(v.Name)+" (anonymous)", style.S.Muted.Render)
 			}
 			return paint(v.Name, style.S.Text.Render)
-		case "size":
+		case volSize:
 			if v.UsageData == nil || v.UsageData.Size < 0 {
 				return paint(dash, style.S.Faint.Render)
 			}
 			return paint(format.BytesShort(uint64(v.UsageData.Size)), style.S.Subtle.Render)
-		case "bar":
+		case volBar:
 			if v.UsageData == nil || v.UsageData.Size <= 0 {
 				return ""
 			}
 			f := float64(v.UsageData.Size) / float64(max(largest, 1))
 			if sel {
-				return plainBar(f, c.w)
+				return widget.PlainBar(f, c.Width)
 			}
-			return widget.Bar(f, c.w, colVolumes)
-		case "used":
+			return widget.Bar(f, c.Width, colVolumes)
+		case volUsed:
 			used := m.mountedBy(v.Name)
 			if len(used) == 0 {
 				return paint("unused", style.S.Faint.Render)
 			}
 			return paint(strings.Join(used, ", "), style.S.Muted.Render)
-		case "driver":
+		case volDriver:
 			return paint(v.Driver, style.S.Muted.Render)
 		}
 		return ""
@@ -221,6 +231,6 @@ func (m Model) volumeTable(w, h int) string {
 	if unused > 0 {
 		info += sep() + style.S.Muted.Render(fmt.Sprintf("%d unused", unused))
 	}
-	return drawTable(tableSpec{title: "Volumes", info: info, cols: cols, n: len(vs), cell: cell,
-		empty: "No volumes. docker volume create data", focused: true}, m.vcur, w, h)
+	t := widget.Table{Columns: cols, Rows: len(vs), Cell: cell, Cursor: m.vcur, Empty: "No volumes. docker volume create data"}
+	return t.Render("Volumes", info, w, h, true)
 }

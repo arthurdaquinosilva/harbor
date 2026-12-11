@@ -5,6 +5,7 @@ import (
 
 	"github.com/arthurdaquinosilva/harbor/internal/engine"
 	"github.com/arthurdaquinosilva/tuikit/chrome"
+	"github.com/arthurdaquinosilva/tuikit/widget"
 )
 
 var helpGroups = []chrome.Group{
@@ -213,7 +214,7 @@ func (m Model) imagesKey(k string) (tea.Model, tea.Cmd) {
 	if m.layersFocus {
 		if d, ok := listMove(k, m.layerRows()); ok {
 			n := len(m.layers[m.imageID()])
-			m.lcur.offset = max(0, min(m.lcur.offset+d, n-m.layerRows()))
+			m.lcur.Offset = max(0, min(m.lcur.Offset+d, n-m.layerRows()))
 			return m, nil
 		}
 		if k == "left" {
@@ -222,8 +223,8 @@ func (m Model) imagesKey(k string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if d, ok := listMove(k, m.imageRows()); ok {
-		m.icur.move(d, len(m.images), m.imageRows())
-		m.lcur = cursor{}
+		m.icur.Move(d, len(m.images), m.imageRows())
+		m.lcur = widget.Cursor{}
 		return m, m.loadLayers()
 	}
 	switch k {
@@ -242,7 +243,7 @@ func (m Model) imageID() string {
 
 func (m Model) volumesKey(k string) (tea.Model, tea.Cmd) {
 	if d, ok := listMove(k, m.volumeRows()); ok {
-		m.vcur.move(d, len(m.volumes()), m.volumeRows())
+		m.vcur.Move(d, len(m.volumes()), m.volumeRows())
 		return m, nil
 	}
 	if k == "r" && m.src != nil && !m.duBusy {
@@ -254,15 +255,15 @@ func (m Model) volumesKey(k string) (tea.Model, tea.Cmd) {
 func (m Model) eventsKey(k string) (tea.Model, tea.Cmd) {
 	evs := m.visibleEvents()
 	if d, ok := listMove(k, m.eventRows()); ok {
-		m.eventCur.move(d, len(evs), m.eventRows())
+		m.eventCur.Move(d, len(evs), m.eventRows())
 		return m, nil
 	}
 	switch k {
 	case "/":
-		m.input = &input{label: "filter", text: m.eventsFilt, set: func(m *Model, s string) { m.eventsFilt = s; m.eventCur = cursor{} }}
+		m.input = &input{label: "filter", text: m.eventsFilt, set: func(m *Model, s string) { m.eventsFilt = s; m.eventCur = widget.Cursor{} }}
 	case "enter":
-		if m.eventCur.pos < len(evs) {
-			e := evs[m.eventCur.pos]
+		if m.eventCur.Pos < len(evs) {
+			e := evs[m.eventCur.Pos]
 			if c := m.snap.Find(e.Actor.ID); c != nil && e.Type == "container" {
 				m.tab, m.selID = tabContainers, c.ID
 				m.rebuildRows()
@@ -351,12 +352,12 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	// Clicking a container's row selects it; clicking it again opens it.
 	if m.tab == tabContainers && m.detail == nil && !m.help && m.snap != nil {
 		first, rows := m.containerTableGeometry()
-		if i := msg.Y - first; i >= 0 && i < rows && m.ccur.offset+i < len(m.rowIDs) {
-			id := m.rowIDs[m.ccur.offset+i]
+		if i := msg.Y - first; i >= 0 && i < rows && m.ccur.Offset+i < len(m.rowIDs) {
+			id := m.rowIDs[m.ccur.Offset+i]
 			if id == m.selID {
 				return m, m.openDetail(m.snap.Find(id), modeOverview)
 			}
-			m.ccur.pos, m.selID = m.ccur.offset+i, id
+			m.ccur.Pos, m.selID = m.ccur.Offset+i, id
 		}
 	}
 	return m, nil
