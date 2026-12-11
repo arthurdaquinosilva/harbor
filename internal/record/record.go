@@ -353,15 +353,59 @@ type timed struct {
 // about.
 type key struct{ call, id string }
 
+// entries reads a recording's header, then hands each answer to each,
+// until the end of the file or the first damaged line (a recording cut
+// short). each returns false to stop early.
+func entries(path string, each func(entry) bool) (Header, error) {
+	var h Header
+	f, err := os.Open(path)
+	if err != nil {
+		return h, err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(bufio.NewReader(f))
+	if err != nil {
+		return h, fmt.Errorf("%s is not a harbor recording: %w", path, err)
+	}
+	defer gz.Close()
+	dec := json.NewDecoder(gz)
+	if err := dec.Decode(&h); err != nil || h.Format != Format {
+		return h, fmt.Errorf("%s is not a harbor recording", path)
+	}
+	if h.Version > Version {
+		return h, fmt.Errorf("%s was recorded by a newer harbor (format %d); upgrade to replay it", path, h.Version)
+	}
+	for {
+		var e entry
+		err := dec.Decode(&e)
+		var syn *json.SyntaxError
+		switch {
+		case errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &syn):
+			return h, nil // the end, or cut off mid-line: keep what came before
+		case err != nil:
+			return h, fmt.Errorf("reading %s: %w", path, err)
+		}
+		if !each(e) {
+			return h, nil
+		}
+	}
+}
+
 // Player is a Source that answers as the recorded engine did at the time
 // its clock shows. The clock starts at the recording's first reading (the
 // events of the hour before come with it) and runs at Speed until it
 // reaches the last answer.
+//
+// A replay only moves forward, so the Player reads the file as its clock
+// advances and keeps only the latest answer of each kind: memory does not
+// grow with the recording's length. It keeps the events, and the first
+// answer of each kind recorded once or rarely (images, layers, disk usage,
+// inspect), for a view opened before the clock reaches them.
 type Player struct {
 	header  Header
 	path    string
-	series  map[key][]timed // each oldest first
-	events  []docker.Event  // oldest first
+	events  []docker.Event // oldest first
+	early   map[key]timed  // the first answer of each kind
 	first   time.Time
 	last    time.Time
 	elapsed func() time.Duration // real time, for the clock; time.Since by default
@@ -371,64 +415,75 @@ type Player struct {
 	mark   time.Duration // the real time at which at was set
 	speed  float64
 	paused bool
+
+	read   sync.Mutex    // guards what follows: the file, read forward
+	stream chan entry    // the answers in order, from a goroutine reading the file
+	stop   chan struct{} // closes the stream
+	next   *entry        // the first answer not yet due
+	latest map[key]timed // the latest answer of each kind that is due
 }
 
-// Open reads a whole recording into memory.
+// Open reads a recording's span and events, and readies it to play.
 func Open(path string) (*Player, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	gz, err := gzip.NewReader(bufio.NewReader(f))
-	if err != nil {
-		return nil, fmt.Errorf("%s is not a harbor recording: %w", path, err)
-	}
-	defer gz.Close()
-	dec := json.NewDecoder(gz)
-	p := &Player{path: path, series: map[key][]timed{}, speed: 1}
-	if err := dec.Decode(&p.header); err != nil || p.header.Format != Format {
-		return nil, fmt.Errorf("%s is not a harbor recording", path)
-	}
-	if p.header.Version > Version {
-		return nil, fmt.Errorf("%s was recorded by a newer harbor (format %d); upgrade to replay it", path, p.header.Version)
-	}
-	for {
-		var e entry
-		err := dec.Decode(&e)
-		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			break
-		}
-		var syn *json.SyntaxError
-		if errors.As(err, &syn) {
-			break // cut off in the middle of a line: keep what came before
-		}
-		if err != nil {
-			return nil, fmt.Errorf("reading %s: %w", path, err)
-		}
-		if e.Call == callEvent {
+	p := &Player{path: path, early: map[key]timed{}, latest: map[key]timed{}, speed: 1}
+	h, err := entries(path, func(e entry) bool {
+		t := time.Unix(0, e.T)
+		switch e.Call {
+		case callEvent:
 			var ev docker.Event
 			if json.Unmarshal(e.Data, &ev) == nil {
 				p.events = append(p.events, ev)
 			}
-		}
-		k := key{e.Call, e.ID}
-		p.series[k] = append(p.series[k], timed{e.T, e.Data})
-		t := time.Unix(0, e.T)
-		if e.Call == callContainers && (p.first.IsZero() || t.Before(p.first)) {
-			p.first = t // the clock starts at the first reading
+		case callContainers:
+			if p.first.IsZero() || t.Before(p.first) {
+				p.first = t // the clock starts at the first reading
+			}
+		case callStats:
+		default:
+			if k := (key{e.Call, e.ID}); p.early[k].data == nil {
+				p.early[k] = timed{e.T, e.Data}
+			}
 		}
 		if t.After(p.last) {
 			p.last = t
 		}
+		return true
+	})
+	if err != nil {
+		return nil, err
 	}
-	if len(p.series[key{callContainers, ""}]) == 0 {
+	p.header = h
+	if p.first.IsZero() {
 		return nil, fmt.Errorf("%s holds no readings: it was stopped before the first", path)
 	}
 	start := time.Now()
 	p.elapsed = func() time.Duration { return time.Since(start) }
 	p.at = p.first
+	p.stream, p.stop = make(chan entry, 256), make(chan struct{})
+	go func() {
+		defer close(p.stream)
+		entries(path, func(e entry) bool {
+			select {
+			case p.stream <- e:
+				return true
+			case <-p.stop:
+				return false
+			}
+		})
+	}()
 	return p, nil
+}
+
+// Close stops reading the file.
+func (p *Player) Close() error {
+	p.read.Lock()
+	defer p.read.Unlock()
+	select {
+	case <-p.stop:
+	default:
+		close(p.stop)
+	}
+	return nil
 }
 
 // Header returns the recording's header.
@@ -493,21 +548,36 @@ var errNotRecorded = &docker.APIError{Status: 404, Message: "not in the recordin
 
 // answer decodes into v the answer to k at the replay's time: the latest
 // at or before it, or, when early is true and there is none yet, the
-// earliest (for what was recorded once, shortly after the start).
+// first one recorded (for what was recorded once, shortly after the
+// start).
 func (p *Player) answer(k key, early bool, v any) error {
-	s := p.series[k]
 	now := p.Now().UnixNano()
-	i := len(s) - 1
-	for i >= 0 && s[i].t > now {
-		i--
-	}
-	if i < 0 {
-		if !early || len(s) == 0 {
-			return errNotRecorded
+	p.read.Lock()
+	for {
+		if p.next == nil {
+			e, ok := <-p.stream
+			if !ok {
+				break
+			}
+			p.next = &e
 		}
-		i = 0
+		if p.next.T > now {
+			break
+		}
+		if p.next.Call != callEvent { // events have their own list
+			p.latest[key{p.next.Call, p.next.ID}] = timed{p.next.T, p.next.Data}
+		}
+		p.next = nil
 	}
-	return json.Unmarshal(s[i].data, v)
+	a, ok := p.latest[k]
+	p.read.Unlock()
+	if !ok && early {
+		a, ok = p.early[k]
+	}
+	if !ok {
+		return errNotRecorded
+	}
+	return json.Unmarshal(a.data, v)
 }
 
 // Info implements engine.Source.

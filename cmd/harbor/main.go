@@ -237,6 +237,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "harbor:", err)
 			return 1
 		}
+		defer p.Close()
 		p.SetSpeed(c.speed)
 		opts.Source, opts.Replay, opts.Interval = p, p, p.Header().Interval
 	case c.demo:

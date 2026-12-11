@@ -4,9 +4,11 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -245,7 +247,7 @@ func TestTruncatedRecording(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, last := p.Span(); !last.Before(whole.last) || len(p.series[key{callContainers, ""}]) == 0 {
+	if _, last := p.Span(); !last.Before(whole.last) || p.first.IsZero() {
 		t.Errorf("cut recording: last %v (whole %v)", last, whole.last)
 	}
 }
@@ -308,4 +310,54 @@ func TestRecordingRedactsEnvironment(t *testing.T) {
 	if !strings.Contains(string(all), "=(redacted)") {
 		t.Error("the demo recording holds no redacted environment")
 	}
+}
+
+// A replay keeps the latest answer of each kind, not the recording: a
+// long one replays in little memory.
+func TestReplayMemoryDoesNotGrowWithLength(t *testing.T) {
+	if testing.Short() {
+		t.Skip("writes a large recording")
+	}
+	t0 := time.Unix(1_797_000_000, 0)
+	path := filepath.Join(t.TempDir(), "long.harbor")
+	w, err := Create(path, Header{Interval: 2 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := t0
+	w.SetClock(func() time.Time { return at })
+	padding := strings.Repeat("x", 1400) // a stats answer's size
+	const readings, containers = 3000, 10
+	for i := range readings {
+		at = t0.Add(time.Duration(i) * 2 * time.Second)
+		w.add(callContainers, "", []docker.Container{{ID: "c"}})
+		for c := range containers {
+			w.add(callStats, fmt.Sprint(c), map[string]any{"read": at, "pad": padding})
+		}
+	}
+	w.Close()
+	raw := readings * containers * len(padding) // what keeping it all would take
+
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	p, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	advance := stepClock(p)
+	for range 100 {
+		advance(time.Duration(readings) * 2 * time.Second / 100)
+		if _, err := p.Stats(context.Background(), "3"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	grew := int64(after.HeapAlloc) - int64(before.HeapAlloc)
+	if grew > int64(raw)/10 {
+		t.Errorf("the heap grew %d KiB replaying %d KiB of answers", grew>>10, raw>>10)
+	}
+	t.Logf("heap grew %d KiB for %d KiB of answers", grew>>10, raw>>10)
 }
