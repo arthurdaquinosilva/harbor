@@ -71,6 +71,7 @@ Learn view explains why.
 ```sh
 make check          # gofmt, vet, tests: every screen at every size in every theme
 make race           # tests with the race detector
+make fuzz           # fuzz the log reader, sanitize and the other parsers
 make test-linux     # the suite on Linux, then live tests against the engine's default socket
 make podman-fixtures test-podman  # live tests against Podman's Docker-compatible API
 make frames         # print every screen as text, from the demo engine
@@ -78,6 +79,11 @@ make screenshots    # regenerate docs/*.svg from the demo engine
 make fixtures       # start test containers: throttled, OOM-looping, published port, disk traffic, failed
 make live-frames    # print frames rendered from your real engine
 make fixtures-clean # remove the test containers
+make install        # the binary and man page under /usr/local (PREFIX=…)
+make dist           # static binaries for Linux and macOS, amd64 and arm64
 ```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is laid out, and [SECURITY.md](SECURITY.md) for what harbor
+treats as hostile.
 
 `harbor --debug FILE` logs every API request with its status and duration.

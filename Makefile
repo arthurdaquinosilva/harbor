@@ -1,12 +1,15 @@
 BINARY  := harbor
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
+PREFIX  ?= /usr/local
+MANDIR  ?= $(PREFIX)/share/man/man1
+FUZZTIME ?= 30s
 
 # tuikit is a private module: fetch it from GitHub with your git
 # credentials rather than the public module proxy.
 export GOPRIVATE ?= github.com/arthurdaquinosilva/*
 
-.PHONY: build run check test race test-linux test-podman podman-fixtures frames live-frames screenshots fixtures fixtures-clean
+.PHONY: build run check test race fuzz test-linux test-podman podman-fixtures frames live-frames screenshots fixtures fixtures-clean dist install uninstall clean
 
 build:
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(BINARY) ./cmd/harbor
@@ -24,6 +27,32 @@ test:
 
 race: ## tests with the race detector
 	go test -race ./...
+
+fuzz: ## run every fuzz target for FUZZTIME each (default 30s)
+	@for pkg in ./internal/docker ./internal/ui; do \
+		for t in $$(go test -list '^Fuzz' $$pkg | grep '^Fuzz'); do \
+			echo "== $$pkg $$t"; go test $$pkg -run '^$$' -fuzz "^$$t\$$" -fuzztime $(FUZZTIME) || exit 1; \
+		done; \
+	done
+
+dist: ## release binaries: static Linux amd64/arm64, and macOS for this machine's architecture
+	mkdir -p dist
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-linux-amd64 ./cmd/harbor
+	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-linux-arm64 ./cmd/harbor
+	GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-darwin-arm64 ./cmd/harbor
+	GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-darwin-amd64 ./cmd/harbor
+	@ls -lh dist
+
+install: build ## install the binary and man page under $(PREFIX)
+	install -d $(PREFIX)/bin $(MANDIR)
+	install -m 0755 bin/$(BINARY) $(PREFIX)/bin/$(BINARY)
+	install -m 0644 docs/harbor.1 $(MANDIR)/harbor.1
+
+uninstall:
+	rm -f $(PREFIX)/bin/$(BINARY) $(MANDIR)/harbor.1
+
+clean:
+	rm -rf bin dist
 
 # Linux runs use this machine's module cache: no network inside.
 LINUX_RUN := docker run --rm -v "$(CURDIR)":/src -v "$$(go env GOMODCACHE)":/go/pkg/mod:ro -w /src \

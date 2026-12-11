@@ -1,0 +1,28 @@
+# Security policy
+
+## Supported versions
+
+Only the latest release gets security fixes.
+
+## Reporting a vulnerability
+
+Please do not open a public issue. Use GitHub's private vulnerability reporting instead: on the repository, open
+**Security → Report a vulnerability**. You should hear back within a week. Include steps to reproduce and the impact
+you expect.
+
+## What is in scope
+
+harbor talks to a container engine, and access to its socket is root access to the engine's machine. harbor itself
+must never do more than you ask:
+
+- **Actions.** harbor starts, stops, restarts, pauses, unpauses and kills containers only on a key you press, and asks
+  for confirmation before stop, restart and kill. Anything that changes a container without that is in scope.
+- **Text from containers is hostile.** Container names, commands, labels, logs and health check output are chosen by
+  whoever built or runs the container. Bugs where such text moves the cursor, changes colours, sets the terminal's
+  title, reorders text, crashes harbor or makes it allocate without bound are in scope.
+- **Recordings** (`harbor record`) hold container names, commands, labels, mounts and image names. Environment
+  variable values are redacted, as they often hold secrets; a value that reaches a recording anyway is in scope.
+- **The shell** (`e`) runs `sh` in the container with your terminal attached; harbor must restore your terminal
+  whatever the shell does.
+
+Out of scope: what the engine itself allows anyone with socket access to do.

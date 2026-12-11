@@ -1,0 +1,150 @@
+.TH HARBOR 1 2026-12-11 "harbor" "User Commands"
+.SH NAME
+harbor \- a terminal UI for Docker that explains what it shows
+.SH SYNOPSIS
+.B harbor
+.RI [ flags ]
+.br
+.B harbor doctor
+.RB [ \-\-host
+.IR socket ]
+.br
+.B harbor record
+.RI [ flags ] " file"
+.br
+.B harbor replay
+.RI [ flags ] " file"
+.SH DESCRIPTION
+.B harbor
+shows a container engine's containers, images, volumes and events, live,
+and explains them: CPU against its quota and how often the kernel
+throttled it, memory against its limit, network and disk traffic, why a
+container exited, was killed for running out of memory, or keeps
+restarting, and which Dockerfile step made each image layer.
+.PP
+It speaks the Docker Engine API over the engine's Unix socket, so it works
+with Docker Engine, Docker Desktop, colima, OrbStack, Rancher Desktop and
+Podman's Docker\-compatible socket.
+On macOS the engine runs in a Linux virtual machine: the CPU count, memory
+and disk harbor shows are that machine's.
+.PP
+Views: Containers, Images, Volumes, Events and Learn.
+Press
+.B ?
+inside harbor for every key binding.
+.SH OPTIONS
+.TP
+.BI \-\-host " socket"
+The engine's socket, such as unix:///var/run/docker.sock.
+By default harbor looks where the docker command would: see
+.BR ENVIRONMENT .
+.TP
+.BI \-\-interval " duration"
+Time between readings, such as 1s. The default is 2s and the minimum 250ms.
+.TP
+.BI \-\-theme " name"
+Colour theme: dark (the default), light, colorblind (the Okabe\(enIto
+palette, distinguishable with any common colour\-vision deficiency) or mono
+(no colour). mono is the default when
+.B NO_COLOR
+is set.
+.TP
+.B \-\-demo
+Show a made\-up engine instead of a real one.
+.TP
+.BI \-\-record " file"
+Record what the engine answers to
+.I file
+while you watch; see
+.BR "harbor record" .
+.TP
+.BI \-\-debug " file"
+Append every API request, with its status and duration, to
+.IR file .
+.TP
+.B \-\-version
+Print the version and exit.
+.SH COMMANDS
+.TP
+.B harbor doctor
+Look for the engine as harbor would, explain each step (each socket tried
+and why it failed), then describe the engine and its machine, and time a
+stats request.
+Exits 1 when no engine answers.
+.TP
+.BI "harbor record " file
+Read the engine every interval, without the UI, and save every answer with
+its time to
+.IR file ,
+until interrupted or
+.B \-\-duration
+has passed.
+Flags:
+.BR \-\-host ,
+.BR \-\-interval ,
+.BI \-\-duration " duration"
+and
+.BR \-\-debug .
+A recording holds containers, stats, inspect output, events, and every
+minute images, their layers and disk usage, gzip\-compressed; it does not
+hold logs.
+A recording cut short plays back up to its last answer.
+.TP
+.BI "harbor replay " file
+Play a recording back in the UI at its recorded times.
+.B space
+pauses,
+.B +
+and
+.B \-
+change the speed.
+Flags:
+.BI \-\-speed " factor"
+(recorded seconds per second, at most 64) and
+.BR \-\-theme .
+.SH ENVIRONMENT
+.TP
+.B DOCKER_HOST
+The engine's socket, as for the docker command, unless
+.B \-\-host
+is given.
+Otherwise harbor uses the current docker context, then the usual sockets of
+Docker, Docker Desktop, colima, OrbStack, Rancher Desktop and Podman.
+.TP
+.B NO_COLOR
+When set, harbor uses the mono theme unless
+.B \-\-theme
+says otherwise.
+.SH FILES
+.TP
+.I ~/.docker/config.json
+The current docker context, whose endpoint harbor uses.
+.SH EXIT STATUS
+0 on success, 1 when harbor cannot run (no engine for
+.BR doctor ,
+an unreadable recording), 2 for a mistake on the command line.
+.SH SECURITY
+Access to the engine's socket is root access to the engine's machine.
+harbor starts, stops, restarts, pauses and kills containers only when you
+ask, and asks again before it stops, restarts or kills one.
+Recordings contain container names, commands, labels, mounts and image
+names as the engine reports them; the values of environment variables are
+replaced by (redacted), as they often hold passwords and tokens.
+Read a recording before you share it.
+.SH EXAMPLES
+.TP
+.B harbor
+Watch the engine the docker command uses.
+.TP
+.B harbor \-\-host unix://$HOME/.colima/default/docker.sock
+Watch colima's engine, whatever the docker context says.
+.TP
+.B harbor record \-\-duration 30m incident.harbor
+Record half an hour.
+.TP
+.B harbor replay \-\-speed 8 incident.harbor
+Play it back eight times as fast.
+.SH SEE ALSO
+.BR docker (1),
+.BR podman (1),
+.BR pulse (1)

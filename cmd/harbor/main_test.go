@@ -188,3 +188,26 @@ func TestDoctorWithoutEngine(t *testing.T) {
 		t.Errorf("stale socket: status %d:\n%s", got, b.String())
 	}
 }
+
+// Every flag in harbor's, harbor record's and harbor replay's --help is in
+// the man page.
+func TestManPageDocumentsEveryFlag(t *testing.T) {
+	man, err := os.ReadFile("../../docs/harbor.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"--help"}, {"record", "--help"}, {"replay", "--help"}, {"doctor", "--help"}} {
+		var stdout, stderr bytes.Buffer
+		run(args, &stdout, &stderr)
+		for _, line := range strings.Split(stderr.String(), "\n") {
+			f := strings.Fields(line)
+			if len(f) == 0 || !strings.HasPrefix(f[0], "-") {
+				continue
+			}
+			name := strings.TrimLeft(f[0], "-")
+			if !strings.Contains(string(man), `\-\-`+name) {
+				t.Errorf("%v: --%s is not in docs/harbor.1", args, name)
+			}
+		}
+	}
+}

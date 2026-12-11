@@ -1,0 +1,142 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 4 * * 1" # weekly: new Go vulnerabilities, longer fuzzing
+
+permissions:
+  contents: read
+
+env:
+  # tuikit is a private module: fetch it from GitHub directly, with the
+  # read-only deploy key below, instead of the public module proxy.
+  GOPRIVATE: github.com/arthurdaquinosilva/*
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: access tuikit (private module, read-only deploy key)
+        env:
+          KEY: ${{ secrets.TUIKIT_DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/tuikit && chmod 600 ~/.ssh/tuikit
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          printf 'Host github.com\n  IdentityFile ~/.ssh/tuikit\n  IdentitiesOnly yes\n' >> ~/.ssh/config
+          git config --global url."git@github.com:arthurdaquinosilva/tuikit".insteadOf "https://github.com/arthurdaquinosilva/tuikit"
+      - name: gofmt
+        run: test -z "$(gofmt -l .)"
+      - name: vet
+        run: go vet ./...
+      - name: test
+        run: go test -race ./...
+      - name: build
+        run: make build
+      - name: live tests against the runner's Docker Engine (fixtures)
+        if: runner.os == 'Linux'
+        run: |
+          make fixtures
+          sleep 10 # let hog run out of memory and busy get throttled
+          HARBOR_LIVE=1 go test ./internal/docker ./internal/ui -run Live -count=1 -v
+          ./bin/harbor doctor
+          ./bin/harbor record --interval 1s --duration 5s /tmp/ci.harbor
+          make fixtures-clean
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: access tuikit (private module, read-only deploy key)
+        env:
+          KEY: ${{ secrets.TUIKIT_DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/tuikit && chmod 600 ~/.ssh/tuikit
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          printf 'Host github.com\n  IdentityFile ~/.ssh/tuikit\n  IdentitiesOnly yes\n' >> ~/.ssh/config
+          git config --global url."git@github.com:arthurdaquinosilva/tuikit".insteadOf "https://github.com/arthurdaquinosilva/tuikit"
+      - name: staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@latest ./...
+      - name: man page
+        run: sudo apt-get install -y mandoc >/dev/null && mandoc -T lint -W warning docs/harbor.1
+
+  vuln:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          # The newest patch release: govulncheck reports standard-library
+          # issues fixed in it, which is what users should build with.
+          go-version: stable
+          check-latest: true
+      - name: access tuikit (private module, read-only deploy key)
+        env:
+          KEY: ${{ secrets.TUIKIT_DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/tuikit && chmod 600 ~/.ssh/tuikit
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          printf 'Host github.com\n  IdentityFile ~/.ssh/tuikit\n  IdentitiesOnly yes\n' >> ~/.ssh/config
+          git config --global url."git@github.com:arthurdaquinosilva/tuikit".insteadOf "https://github.com/arthurdaquinosilva/tuikit"
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: access tuikit (private module, read-only deploy key)
+        env:
+          KEY: ${{ secrets.TUIKIT_DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/tuikit && chmod 600 ~/.ssh/tuikit
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          printf 'Host github.com\n  IdentityFile ~/.ssh/tuikit\n  IdentitiesOnly yes\n' >> ~/.ssh/config
+          git config --global url."git@github.com:arthurdaquinosilva/tuikit".insteadOf "https://github.com/arthurdaquinosilva/tuikit"
+      - name: fuzz every parser
+        run: make fuzz FUZZTIME=${{ github.event_name == 'schedule' && '5m' || '15s' }}
+      - name: keep failing inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-corpus
+          path: internal/*/testdata/fuzz
+
+  dist:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: access tuikit (private module, read-only deploy key)
+        env:
+          KEY: ${{ secrets.TUIKIT_DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/tuikit && chmod 600 ~/.ssh/tuikit
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          printf 'Host github.com\n  IdentityFile ~/.ssh/tuikit\n  IdentitiesOnly yes\n' >> ~/.ssh/config
+          git config --global url."git@github.com:arthurdaquinosilva/tuikit".insteadOf "https://github.com/arthurdaquinosilva/tuikit"
+      - name: cross-compile every release binary
+        run: make dist
