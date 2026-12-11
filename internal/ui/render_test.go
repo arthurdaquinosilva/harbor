@@ -242,3 +242,26 @@ func stop(m tea.Model) {
 		d.stop()
 	}
 }
+
+// A terminal can report any size, 0×0 included (script(1) does, and so do
+// some terminals while they start): below chrome's minimum harbor says the
+// terminal is too small, but nothing may panic on the way.
+func TestTinyTerminals(t *testing.T) {
+	for _, sz := range [][2]int{{0, 0}, {1, 1}, {3, 2}, {10, 5}, {40, 10}, {69, 19}} {
+		m := demoModel(120, 36)
+		for _, tb := range []string{"1", "2", "3", "4", "5"} {
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						t.Errorf("%dx%d tab %s: panic: %v", sz[0], sz[1], tb, r)
+					}
+				}()
+				tm, _ := m.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+				tm = press(tm.(Model), tb)
+				_ = tm.(Model).View()
+				d := press(tm.(Model), "enter")
+				_ = d.(Model).View()
+			}()
+		}
+	}
+}

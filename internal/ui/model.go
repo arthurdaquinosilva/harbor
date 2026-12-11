@@ -465,8 +465,10 @@ func (m *Model) setStatus(s string, isErr bool) {
 
 func (m *Model) resizeLearn() {
 	bw, bh := chrome.BodySize(m.w, m.h)
-	m.learn.Width, m.learn.Height = widget.CardInner(bw), max(0, widget.CardBody(bh))
-	m.learn.SetContent(learn.Render("What harbor shows, where Docker keeps it, and why the numbers behave as they do.", topics, m.learn.Width))
+	m.learn.Width, m.learn.Height = max(0, widget.CardInner(bw)), max(0, widget.CardBody(bh))
+	// Below chrome's minimum size the frame says the terminal is too
+	// small, but the text is laid out anyway: give it room to wrap.
+	m.learn.SetContent(learn.Render("What harbor shows, where Docker keeps it, and why the numbers behave as they do.", topics, max(m.learn.Width, chrome.MinWidth)))
 }
 
 func (m *Model) switchTab(t tab) tea.Cmd {
