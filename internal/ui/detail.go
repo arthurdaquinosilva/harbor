@@ -283,7 +283,7 @@ func (m Model) viewOverview(c *engine.Container, w, h int) string {
 		topH = h - statsH - layout.GapY
 	}
 	facts := m.factLines(c)
-	findings := explain.Container(c, m.containerEvents(c.ID), m.snap.Info, m.now())
+	findings := explain.Container(c, m.containerEvents(c.ID), m.snap)
 
 	var top string
 	if w >= 110 {
@@ -313,7 +313,7 @@ func (m Model) factLines(c *engine.Container) []string {
 		return style.S.Muted.Render(layout.Fit(label, 12)) + value
 	}
 	st := style.FG(stateColor(c.State, exitCode(c))).Render(c.State)
-	lines := []string{kv("Image", style.S.Text.Render(c.Image))}
+	lines := []string{kv("Image", style.S.Text.Render(sanitize(shortImage(c.Image))))}
 	if j == nil {
 		return append(lines, kv("State", st), kv("ID", style.S.Subtle.Render(docker.ShortID(c.ID))))
 	}

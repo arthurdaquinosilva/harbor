@@ -26,12 +26,18 @@ type Container struct {
 	Throttled     float64
 	ThrottledTime float64 // seconds spent throttled per second
 	ThrottledN    uint64  // periods throttled since the container started
+	// ThrottleKnown is false when the engine does not report CFS periods
+	// for a limited container (Podman's compatible API reports zeros).
+	ThrottleKnown bool
 
 	// Memory: Mem is what docker stats calls usage: the cgroup's charge
 	// minus inactive page cache, which the kernel can drop at no cost.
 	Mem, MemAnon, MemFile uint64
 	MemLimit              uint64 // memory.max; the VM's memory when unlimited
 	MemLimitSet           bool
+	// MemCacheKnown is false when the engine sends no memory breakdown
+	// (Podman): then Mem includes page cache the kernel could drop.
+	MemCacheKnown bool
 
 	RxBps, TxBps, ReadBps, WriteBps         float64
 	RxTotal, TxTotal, ReadTotal, WriteTotal uint64
@@ -45,6 +51,10 @@ func (c *Container) MemFrac() float64 {
 	}
 	return float64(c.Mem) / float64(c.MemLimit)
 }
+
+// AtCPULimit reports whether the container uses (nearly) all of its CPU
+// quota: it is then throttled whether or not the engine says so.
+func (c *Container) AtCPULimit() bool { return c.CPULimit > 0 && c.CPU >= 0.95*c.CPULimit }
 
 // CPUFrac is CPU used as a fraction of what the container may use: its
 // quota, or every CPU of the engine's machine.
@@ -64,8 +74,12 @@ type Snapshot struct {
 	Time       time.Time
 	Interval   time.Duration // since the previous reading
 	Info       docker.Info
+	Version    docker.Version
 	Containers []*Container // sorted by name
 }
+
+// Engine names the engine: "Docker" or "Podman".
+func (s *Snapshot) Engine() string { return s.Version.Engine() }
 
 // Find returns the container with id, or nil.
 func (s *Snapshot) Find(id string) *Container {
@@ -95,11 +109,12 @@ func (s *Snapshot) Totals() (cpu float64, mem uint64, running int) {
 // Sampler reads a Source and computes rates between readings. Sample must
 // not be called concurrently with itself.
 type Sampler struct {
-	src   Source
-	now   func() time.Time
-	prev  map[string]reading
-	info  docker.Info
-	nInfo int
+	src     Source
+	now     func() time.Time
+	prev    map[string]reading
+	info    docker.Info
+	version docker.Version
+	nInfo   int
 
 	mu      sync.Mutex
 	inspect map[string]*docker.ContainerJSON
@@ -143,13 +158,14 @@ func (s *Sampler) Sample(ctx context.Context) (*Snapshot, error) {
 			return nil, err
 		}
 		s.info = info
+		s.version, _ = s.src.Version(ctx) // only names the engine: fine to lack
 	}
 	s.nInfo++
 	list, err := s.src.Containers(ctx)
 	if err != nil {
 		return nil, err
 	}
-	snap := &Snapshot{Time: now, Info: s.info}
+	snap := &Snapshot{Time: now, Info: s.info, Version: s.version}
 	cs := make([]*Container, len(list))
 	for i := range list {
 		cs[i] = &Container{Container: list[i]}
@@ -229,8 +245,10 @@ func (s *Sampler) compute(c *Container, cur, prev reading, primed bool) {
 	if !c.MemLimitSet && s.info.MemTotal > 0 && (c.MemLimit == 0 || c.MemLimit > s.info.MemTotal) {
 		c.MemLimit = s.info.MemTotal
 	}
+	c.MemCacheKnown = len(ms.Stats) > 0
 	c.Pids = st.PidsStats.Current
 	c.ThrottledN = st.CPUStats.ThrottlingData.ThrottledPeriods
+	c.ThrottleKnown = st.CPUStats.ThrottlingData.Periods > 0
 	c.RxTotal, c.TxTotal = netTotals(st)
 	c.ReadTotal, c.WriteTotal = blkTotals(st)
 	if !primed {

@@ -141,6 +141,14 @@ func (d *Demo) summary(c *demoContainer) docker.Container {
 		Status: status, Ports: c.ports, Mounts: c.mounts, Labels: map[string]string{"com.docker.compose.project": "shop"}}
 }
 
+// Version implements Source.
+func (d *Demo) Version(context.Context) (docker.Version, error) {
+	v := docker.Version{Version: "29.5.2", APIVersion: "1.54", Os: "linux", Arch: "arm64"}
+	v.Platform.Name = "Docker Engine - Community"
+	v.Components = []struct{ Name, Version string }{{"Engine", "29.5.2"}, {"containerd", "v2.2.4"}}
+	return v, nil
+}
+
 // Containers implements Source.
 func (d *Demo) Containers(context.Context) ([]docker.Container, error) {
 	d.mu.Lock()

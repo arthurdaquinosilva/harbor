@@ -2,7 +2,9 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"math"
+	"os"
 	"testing"
 	"time"
 
@@ -87,5 +89,40 @@ func TestMemUsedCgroupV1AndV2(t *testing.T) {
 	}
 	if got := memUsed(10, map[string]uint64{"inactive_file": 30}); got != 0 {
 		t.Errorf("underflow: %d", got)
+	}
+}
+
+// A stats answer from a cgroup v1 host: capitalised block I/O ops, which
+// also include Sync and Total (counting the same bytes again), and the
+// memory breakdown under total_* keys. harbor has no v1 host to test
+// against live, so this is the shape Docker documents for v1.
+func TestCgroupV1Stats(t *testing.T) {
+	b, err := os.ReadFile("testdata/stats-cgroup-v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cur docker.Stats
+	if err := json.Unmarshal(b, &cur); err != nil {
+		t.Fatal(err)
+	}
+	prev := cur
+	prev.Read = cur.Read.Add(-2 * time.Second)
+	prev.CPUStats.CPUUsage.TotalUsage -= 1e9
+	prev.CPUStats.ThrottlingData.Periods -= 20
+	prev.CPUStats.ThrottlingData.ThrottledPeriods -= 15
+	prev.BlkioStats.IOServiceBytesRecursive = nil
+
+	var s Sampler
+	c := &Container{}
+	now := time.Now()
+	s.compute(c, reading{cur, now}, reading{prev, now.Add(-2 * time.Second)}, true)
+	if c.Mem != 80<<20 || !c.MemCacheKnown || c.MemAnon != 70<<20 {
+		t.Errorf("memory: used %d MiB, anon %d MiB, cache known %v", c.Mem>>20, c.MemAnon>>20, c.MemCacheKnown)
+	}
+	if c.WriteTotal != 2<<20 || c.ReadTotal != 4096 {
+		t.Errorf("block I/O counted Sync or Total: read %d, write %d", c.ReadTotal, c.WriteTotal)
+	}
+	if !near(c.CPU, 0.5, 1e-9) || !near(c.Throttled, 0.75, 1e-9) || !c.ThrottleKnown {
+		t.Errorf("cpu %.2f, throttled %.2f", c.CPU, c.Throttled)
 	}
 }

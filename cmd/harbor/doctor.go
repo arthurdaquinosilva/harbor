@@ -62,7 +62,11 @@ func doctor(host string) int {
 		return 1
 	}
 	v, _ := client.Version(ctx)
-	fmt.Printf("Engine     %s %s (%s)\n", v.Platform.Name, info.ServerVersion, v.Os+"/"+v.Arch)
+	fmt.Printf("Engine     %s %s (%s), API v%s\n", v.Engine(), v.Version, v.Os+"/"+v.Arch, client.APIVersion())
+	if v.Engine() == "Podman" {
+		fmt.Println("           Podman's Docker-compatible API reports no CPU throttling and no memory breakdown:")
+		fmt.Println("           harbor shows memory including page cache, and \"at its limit\" instead of throttled periods")
+	}
 	fmt.Printf("Machine    %s: %s, kernel %s\n", info.Name, info.OperatingSystem, info.KernelVersion)
 	fmt.Printf("           %d CPUs, %s of memory: the numbers harbor shows are this machine's\n", info.NCPU, format.Bytes(info.MemTotal))
 	fmt.Printf("cgroups    v%s, driver %s", info.CgroupVersion, info.CgroupDriver)

@@ -21,6 +21,7 @@ import (
 // implement it.
 type Source interface {
 	Info(ctx context.Context) (docker.Info, error)
+	Version(ctx context.Context) (docker.Version, error)
 	Containers(ctx context.Context) ([]docker.Container, error)
 	Stats(ctx context.Context, id string) (docker.Stats, error)
 	Inspect(ctx context.Context, id string) (docker.ContainerJSON, []byte, error)

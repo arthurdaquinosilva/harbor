@@ -45,7 +45,7 @@ func quiet(e docker.Event) bool {
 		return true
 	case strings.HasPrefix(e.Action, "exec_create") || strings.HasPrefix(e.Action, "exec_die"):
 		return true
-	case e.Action == "attach" || e.Action == "resize" || e.Action == "top" || e.Action == "archive-path":
+	case e.Action == "attach" || e.Action == "resize" || e.Action == "top" || e.Action == "archive-path" || e.Action == "init":
 		return true
 	}
 	return false

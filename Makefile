@@ -6,7 +6,7 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 # credentials rather than the public module proxy.
 export GOPRIVATE ?= github.com/arthurdaquinosilva/*
 
-.PHONY: build run check test race frames live-frames screenshots fixtures fixtures-clean
+.PHONY: build run check test race test-linux test-podman podman-fixtures frames live-frames screenshots fixtures fixtures-clean
 
 build:
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(BINARY) ./cmd/harbor
@@ -24,6 +24,35 @@ test:
 
 race: ## tests with the race detector
 	go test -race ./...
+
+# Linux runs use this machine's module cache: no network inside.
+LINUX_RUN := docker run --rm -v "$(CURDIR)":/src -v "$$(go env GOMODCACHE)":/go/pkg/mod:ro -w /src \
+	-e GOFLAGS=-buildvcs=false -e GOPROXY=off -e GOCACHE=/tmp/gocache
+
+test-linux: ## full suite on Linux, then live tests against the engine at its default socket
+	go mod download
+	$(LINUX_RUN) -v /var/run/docker.sock:/var/run/docker.sock golang:1.26-bookworm \
+		sh -c 'go vet ./... && go test -race ./... && HARBOR_LIVE=1 go test ./internal/docker ./internal/ui -run Live -count=1'
+
+# test-podman runs Podman's API service in a privileged container, with
+# cgroups on (the image turns them off, for building images), starts test
+# containers inside it, and runs the live tests against its socket.
+PODRUN := docker exec harbor-podman podman run --cgroups=enabled --cgroupns=private
+
+podman-fixtures: ## start Podman's API service and test containers in it (pulls quay.io/podman/stable)
+	docker run -d --name harbor-podman --privileged --label harbor.fixture=1 -v harbor-podsock:/run/podman \
+		quay.io/podman/stable podman system service --time=0 unix:///run/podman/podman.sock >/dev/null
+	sleep 3
+	$(PODRUN) -d --name busy --cpus 0.5 docker.io/library/alpine:3.23 sh -c 'while :; do :; done' >/dev/null
+	$(PODRUN) -d --name web -p 8080:80 --memory 128m docker.io/library/nginx:1.29.8 >/dev/null
+	$(PODRUN) -d --name hog --memory 64m --restart on-failure docker.io/library/alpine:3.23 \
+		sh -c 'x=a; while :; do x="$$x$$x"; done' >/dev/null
+	-$(PODRUN) --name once docker.io/library/alpine:3.23 sh -c 'echo hi; exit 3'
+
+test-podman: ## live tests against Podman's Docker-compatible API (make podman-fixtures first)
+	go mod download
+	$(LINUX_RUN) -v harbor-podsock:/run/podman -e DOCKER_HOST=unix:///run/podman/podman.sock golang:1.26-bookworm \
+		sh -c 'HARBOR_LIVE=1 go test ./internal/docker ./internal/ui -run Live -count=1 -v' | grep -E 'engine at|cgroup v|^(ok|FAIL|---)'
 
 screenshots: ## write docs/*.svg from the demo engine
 	@mkdir -p docs
@@ -54,4 +83,4 @@ fixtures: ## start the test containers (see the Makefile)
 fixtures-clean: ## remove the test containers, their network and volume
 	-docker rm -f $$(docker ps -aq --filter label=harbor.fixture=1)
 	-docker network rm harbor-net
-	-docker volume rm harbor-data
+	-docker volume rm harbor-data harbor-podsock

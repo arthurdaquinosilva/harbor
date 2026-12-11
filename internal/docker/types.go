@@ -39,6 +39,18 @@ type Version struct {
 	APIVersion string `json:"ApiVersion"`
 	Os, Arch   string
 	Platform   struct{ Name string }
+	Components []struct{ Name, Version string }
+}
+
+// Engine names the engine behind the API: "Podman" when Podman serves its
+// Docker-compatible API, "Docker" otherwise.
+func (v Version) Engine() string {
+	for _, c := range v.Components {
+		if strings.Contains(c.Name, "Podman") {
+			return "Podman"
+		}
+	}
+	return "Docker"
 }
 
 // Port is one port of a container summary: PrivatePort inside the

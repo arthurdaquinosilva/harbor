@@ -36,6 +36,9 @@ tuikit or a shared module if both apps need it.
   `make live-frames` renders from the real engine. Real engines find bugs the demo cannot (multi-line commands,
   digests as tags): check both.
 - Text from the engine (names, commands, logs, health output) goes through `sanitize` before it is drawn.
+- Engines differ behind the same API (`Snapshot.Engine()`): test changes to stats or explanations with
+  `make test-linux` and `make podman-fixtures test-podman` too. Tested so far: Docker Engine (colima, Linux) and
+  Podman 6. Docker Desktop and OrbStack only through socket discovery; cgroup v1 only through a recorded payload.
 - Every view must fill every size in every theme (`frametest`), and mono must stay readable.
 - Docker for testing: colima is installed; it only shares $HOME with its VM.
 - tuikit is private: the Makefile sets GOPRIVATE.

@@ -43,8 +43,11 @@ func TestLiveFrames(t *testing.T) {
 		time.Sleep(time.Second)
 	}
 	ch, _ := live.Events(ctx, time.Now().Add(-time.Hour))
+	drain := time.After(3 * time.Second)
 	for quiet := false; !quiet; {
 		select {
+		case <-drain:
+			quiet = true
 		case e := <-ch:
 			m.addEvents([]docker.Event{e})
 		case <-time.After(500 * time.Millisecond):
@@ -67,7 +70,9 @@ func TestLiveFrames(t *testing.T) {
 	}
 	show("containers", tm)
 	for _, c := range tm.(Model).snap.Containers {
-		if strings.Contains(c.Image, "harbor") || c.Labels["harbor.fixture"] == "" {
+		// On a busy engine, open only the test containers (make fixtures).
+		few := len(tm.(Model).snap.Containers) <= 8
+		if strings.Contains(c.Image, "podman") || (!few && c.Labels["harbor.fixture"] == "") {
 			continue
 		}
 		mm := tm.(Model)

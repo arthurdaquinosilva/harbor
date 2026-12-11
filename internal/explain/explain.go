@@ -125,8 +125,10 @@ func Exit(code int, oom bool, memLimit int64) Finding {
 }
 
 // Container lists what is worth knowing about c, most important first.
-// events are the container's recent events, oldest first.
-func Container(c *engine.Container, events []docker.Event, info docker.Info, now time.Time) []Finding {
+// events are the container's recent events, oldest first; s is the reading
+// c comes from, for the engine and its machine.
+func Container(c *engine.Container, events []docker.Event, s *engine.Snapshot) []Finding {
+	info, now, eng := s.Info, s.Time, s.Engine()
 	var fs []Finding
 	j := c.Inspect
 	if j == nil {
@@ -155,8 +157,7 @@ func Container(c *engine.Container, events []docker.Event, info docker.Info, now
 
 	if j.RestartCount > 0 {
 		fs = append(fs, Finding{Warn, fmt.Sprintf("Restarted %d %s by its restart policy (%s)", j.RestartCount, plural(j.RestartCount, "time", "times"), policyName(policy)),
-			"Each time the main process exits, the daemon starts it again in the same container. It waits 100 ms before the first restart and doubles the delay each time, up to a minute; " +
-				"the delay resets once the container stays up for 10 s. A count that keeps rising is a crash loop: the reason is in the exit code above and the logs."})
+			RestartDetail(eng)})
 	}
 	if h := st.Health; h != nil && h.Status == "unhealthy" {
 		d := fmt.Sprintf("Its HEALTHCHECK command has failed %d times in a row.", h.FailingStreak)
@@ -169,6 +170,12 @@ func Container(c *engine.Container, events []docker.Event, info docker.Info, now
 	}
 
 	if st.Running && c.Primed {
+		if !c.ThrottleKnown && c.AtCPULimit() {
+			fs = append(fs, Finding{Warn, "At its CPU limit",
+				fmt.Sprintf("It uses all of its %s-CPU quota, so the kernel makes it wait for the next 100 ms period whenever the quota runs out: it is throttled. "+
+					"%s does not report how often (its stats leave the throttling counters at zero), but a container pinned at its limit is slower than it could be. Raise --cpus if the work is meant to be busy.",
+					trimFloat(c.CPULimit), eng)})
+		}
 		if c.Throttled >= 0.2 && c.CPULimit > 0 {
 			fs = append(fs, Finding{Warn, fmt.Sprintf("CPU-throttled in %.0f%% of periods", c.Throttled*100),
 				fmt.Sprintf("Its limit of %s %s is a quota: %s of CPU time per 100 ms period. When the quota is used up, every thread waits for the next period, "+
@@ -194,6 +201,16 @@ func Container(c *engine.Container, events []docker.Event, info docker.Info, now
 	return fs
 }
 
+// RestartDetail explains how eng restarts a container whose policy says so.
+func RestartDetail(eng string) string {
+	if eng == "Podman" {
+		return "Each time the main process exits, Podman starts it again in the same container, immediately: unlike Docker it does not wait between attempts, " +
+			"so a container that fails at once restarts several times a second. A count that keeps rising is a crash loop: the reason is in the exit code above and the logs."
+	}
+	return "Each time the main process exits, the daemon starts it again in the same container. It waits 100 ms before the first restart and doubles the delay each time, up to a minute; " +
+		"the delay resets once the container stays up for 10 s. A count that keeps rising is a crash loop: the reason is in the exit code above and the logs."
+}
+
 // Event describes one event in a short line, and how much it matters.
 func Event(e docker.Event) (string, Level) {
 	a := e.Actor.Attributes
@@ -216,6 +233,8 @@ func Event(e docker.Event) (string, Level) {
 			return "sent " + sig, Warn
 		case "start":
 			return "started", Good
+		case "init":
+			return "prepared to start", Info
 		case "restart":
 			return "restarted", Warn
 		case "stop":

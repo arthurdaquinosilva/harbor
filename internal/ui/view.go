@@ -67,7 +67,8 @@ func (m Model) header() chrome.Header {
 		i := m.snap.Info
 		status = append(status,
 			style.S.Muted.Render(fmt.Sprintf("%d CPU · %s", i.NCPU, format.Bytes(i.MemTotal))),
-			style.S.Subtle.Render(machine(i))+style.S.Muted.Render(" "+i.OSType+"/"+goArch(i.Architecture)))
+			style.S.Muted.Render(i.OSType+"/"+goArch(i.Architecture)),
+			style.S.Subtle.Render(machine(i))+style.S.Muted.Render(" · "+m.snap.Engine()+" "+m.snap.Version.Version))
 		state := style.FG(style.C.Green).Render("●") + style.S.Muted.Render(" live "+shortDur(m.interval))
 		switch {
 		case m.err != nil:

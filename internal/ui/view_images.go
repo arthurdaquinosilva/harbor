@@ -17,7 +17,7 @@ import (
 )
 
 func explainFirst(m Model, c *engine.Container) explain.Finding {
-	if fs := explain.Container(c, m.containerEvents(c.ID), m.snap.Info, m.now()); len(fs) > 0 {
+	if fs := explain.Container(c, m.containerEvents(c.ID), m.snap); len(fs) > 0 {
 		return fs[0]
 	}
 	return explain.Finding{}
@@ -95,7 +95,7 @@ func (m Model) imageTable(w, h int) string {
 		}
 		switch c.id {
 		case "name":
-			n := im.Name()
+			n := shortImage(im.Name())
 			if strings.Contains(n, "<none>") {
 				return paint(n, style.S.Muted.Render)
 			}
@@ -194,7 +194,7 @@ func (m Model) layersCard(w, h int) string {
 		info = style.S.Muted.Render(fmt.Sprintf("%d–%d of %d", off+1, min(len(steps), off+rows), len(steps))) + sep()
 	}
 	info += style.S.Muted.Render("oldest first")
-	return widget.Card("Layers · "+im.Name(), info, body, w, h, m.layersFocus)
+	return widget.Card("Layers · "+shortImage(im.Name()), info, body, w, h, m.layersFocus)
 }
 
 var (

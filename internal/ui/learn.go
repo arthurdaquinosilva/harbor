@@ -94,6 +94,7 @@ var topics = []learn.Topic{
 		Source: "Docker Engine API over a Unix socket",
 		Body: []string{
 			"The docker command is itself only a client: it sends HTTP requests to the Docker daemon over a Unix socket. harbor speaks the same API, so it works with any engine that serves it: Docker Engine, Docker Desktop, colima, OrbStack, Rancher Desktop and Podman's compatible socket. harbor doctor shows which socket it found, and why it chose it.",
+			"Engines that serve the same API still differ. Podman's compatible API leaves the CPU throttling counters at zero and sends no memory breakdown, so harbor shows a Podman container pinned at its quota as \"at its limit\" rather than throttled, and its memory including page cache. Podman also restarts a crashing container immediately, with none of Docker's growing delay, and sends no out-of-memory events (inspect still says OOMKilled).",
 			"Access to that socket is root access to the engine's machine: anyone who can talk to it can start a privileged container that mounts the host's filesystem. Treat it like a root password.",
 		},
 	},

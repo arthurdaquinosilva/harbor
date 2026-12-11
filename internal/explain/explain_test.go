@@ -27,7 +27,7 @@ func TestContainerFindings(t *testing.T) {
 	j.State = docker.State{Status: "restarting", Running: true, Restarting: true, OOMKilled: true, ExitCode: 137}
 	j.HostConfig.Memory = 64 << 20
 	j.HostConfig.RestartPolicy.Name = "on-failure"
-	fs := Container(&engine.Container{Inspect: j}, nil, docker.Info{}, time.Now())
+	fs := Container(&engine.Container{Inspect: j}, nil, snapshot("Docker", docker.Info{}))
 	if len(fs) < 2 || fs[0].Level != Bad || !strings.Contains(fs[0].Title, "Restarting: killed by the kernel") ||
 		!strings.Contains(fs[1].Title, "Restarted 6 times") {
 		t.Errorf("findings: %+v", fs)
@@ -36,11 +36,43 @@ func TestContainerFindings(t *testing.T) {
 	run := &docker.ContainerJSON{}
 	run.State = docker.State{Status: "running", Running: true, StartedAt: time.Now().Add(-time.Hour)}
 	run.HostConfig.NanoCPUs = 5e8
-	c := &engine.Container{Inspect: run, Primed: true, CPULimit: 0.5, Throttled: 0.9}
-	fs = Container(c, nil, docker.Info{MemTotal: 8 << 30, Name: "colima"}, time.Now())
+	c := &engine.Container{Inspect: run, Primed: true, CPULimit: 0.5, Throttled: 0.9, ThrottleKnown: true, CPU: 0.5}
+	fs = Container(c, nil, snapshot("Docker", docker.Info{MemTotal: 8 << 30, Name: "colima"}))
 	if fs[0].Level != Warn || !strings.Contains(fs[0].Detail, "50ms of CPU time") || !strings.Contains(fs[1].Title, "No memory limit") {
 		t.Errorf("throttled: %+v", fs)
 	}
+}
+
+// Podman restarts without back-off and reports no throttling: the
+// explanations must say so rather than describe Docker.
+func TestPodmanFindings(t *testing.T) {
+	j := &docker.ContainerJSON{RestartCount: 300}
+	j.State = docker.State{Status: "running", Running: true, StartedAt: time.Now()}
+	j.HostConfig.Memory = 64 << 20
+	j.HostConfig.NanoCPUs = 5e8
+	j.HostConfig.RestartPolicy.Name = "on-failure"
+	c := &engine.Container{Inspect: j, Primed: true, CPU: 0.5, CPULimit: 0.5}
+	fs := Container(c, nil, snapshot("Podman", docker.Info{}))
+	var titles, details string
+	for _, f := range fs {
+		titles += f.Title + "|"
+		details += f.Detail + "|"
+	}
+	if !strings.Contains(titles, "At its CPU limit") || !strings.Contains(details, "Podman does not report") ||
+		!strings.Contains(details, "immediately") || strings.Contains(details, "doubles the delay") {
+		t.Errorf("podman findings: %s\n%s", titles, details)
+	}
+}
+
+// snapshot is a reading from an engine named eng.
+func snapshot(eng string, info docker.Info) *engine.Snapshot {
+	s := &engine.Snapshot{Time: time.Now(), Info: info}
+	name := "Engine"
+	if eng == "Podman" {
+		name = "Podman Engine"
+	}
+	s.Version.Components = []struct{ Name, Version string }{{name, "1"}}
+	return s
 }
 
 func TestEvent(t *testing.T) {

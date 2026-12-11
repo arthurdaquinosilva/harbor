@@ -93,7 +93,7 @@ func (m Model) containerTable(w, h int) string {
 		case "name":
 			return paint(sanitize(c.Name()), style.C.Text)
 		case "image":
-			return paint(format.Truncate(c.Image, col.w), style.C.Muted)
+			return paint(format.Truncate(shortImage(c.Image), col.w), style.C.Muted)
 		case "cpu":
 			if !c.Primed {
 				return paint(dash, style.C.Faint)
@@ -159,6 +159,13 @@ func (m Model) containerTable(w, h int) string {
 		empty = fmt.Sprintf("No container matches %q.", m.filter)
 	}
 	return drawTable(tableSpec{title: "Containers", info: info, cols: cols, n: len(rows), cell: cell, empty: empty, focused: true}, m.ccur, w, h)
+}
+
+// shortImage drops the default registry Podman spells out:
+// docker.io/library/nginx:1.29 is nginx:1.29.
+func shortImage(s string) string {
+	s = strings.TrimPrefix(s, "docker.io/")
+	return strings.TrimPrefix(s, "library/")
 }
 
 // stateGlyph is a dot for running containers and a ring for the rest.
@@ -267,8 +274,11 @@ func (m Model) cpuCard(c *engine.Container, w, h int) string {
 	}
 	legend := style.Dot(colUser) + style.S.Muted.Render(" user ") + style.S.Subtle.Render(format.Percent(user*100)) + "  " +
 		style.Dot(colSystem) + style.S.Muted.Render(" kernel ") + style.S.Subtle.Render(format.Percent(sys*100))
-	if c.CPULimit > 0 && c.Throttled >= 0.01 {
+	switch {
+	case c.CPULimit > 0 && c.Throttled >= 0.01:
 		legend = style.FG(colThrottle).Render(fmt.Sprintf("throttled %.0f%%", c.Throttled*100)) + style.S.Muted.Render(" of periods")
+	case !c.ThrottleKnown && c.AtCPULimit():
+		legend = style.FG(colThrottle).Render("at its limit") + style.S.Muted.Render(", so throttled")
 	}
 	body := []string{head, legend, ""}
 	var hist []float64
@@ -293,6 +303,9 @@ func (m Model) memCard(c *engine.Container, w, h int) string {
 	info := style.S.Muted.Render(format.Percent(f*100) + " of limit")
 	if !c.MemLimitSet {
 		info = style.S.Muted.Render("no limit: all of " + machine(m.snap.Info))
+	}
+	if !c.MemCacheKnown {
+		info = style.S.Muted.Render("includes page cache")
 	}
 	return widget.Card("Memory", info, body, w, h, false)
 }
