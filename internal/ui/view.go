@@ -73,6 +73,16 @@ func (m Model) header() chrome.Header {
 		switch {
 		case m.err != nil:
 			state = style.FG(style.C.Red).Render("●") + style.S.Muted.Render(" engine not answering")
+		case m.replay != nil:
+			at := style.S.Muted.Render(" · " + m.clock().Local().Format("15:04:05"))
+			switch {
+			case m.replay.Ended():
+				state = style.FG(style.C.Purple).Render("■") + style.S.Muted.Render(" replay ended") + at
+			case m.paused:
+				state = style.FG(style.C.Yellow).Render("‖") + style.S.Muted.Render(" replay paused") + at
+			default:
+				state = style.FG(style.C.Purple).Render("▶") + style.S.Muted.Render(fmt.Sprintf(" replay ×%g", m.replay.Speed())) + at
+			}
 		case m.paused:
 			state = style.FG(style.C.Yellow).Render("‖") + style.S.Muted.Render(" paused")
 		case m.eventsErr != nil:

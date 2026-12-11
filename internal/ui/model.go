@@ -3,6 +3,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -58,7 +59,23 @@ type Options struct {
 	Connect  func(ctx context.Context) (engine.Source, []engine.Attempt)
 	Attempts []engine.Attempt // what the first search found
 	Now      func() time.Time
+	// Replay controls the recording Source plays, when it is one; its
+	// clock is the UI's.
+	Replay Replay
 }
+
+// Replay controls a recording being played back (record.Player).
+type Replay interface {
+	Now() time.Time
+	Speed() float64
+	SetSpeed(float64)
+	Paused() bool
+	SetPaused(bool)
+	Ended() bool
+}
+
+// replaySpeeds are the speeds + and - step through.
+var replaySpeeds = []float64{0.25, 0.5, 1, 2, 4, 8, 16, 32, 64}
 
 // historyLen is how many readings each graph keeps: enough for the widest
 // terminal.
@@ -88,6 +105,7 @@ type Model struct {
 
 	src      engine.Source
 	sampler  *engine.Sampler
+	replay   Replay // nil when the engine is live
 	connect  func(ctx context.Context) (engine.Source, []engine.Attempt)
 	attempts []engine.Attempt
 	snap     *engine.Snapshot
@@ -166,12 +184,15 @@ var sortNames = [...]string{"name", "CPU", "memory"}
 func New(opts Options) Model {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := Model{
-		version: opts.Version, interval: opts.Interval, clock: opts.Now, ctx: ctx, cancel: cancel,
+		version: opts.Version, interval: opts.Interval, clock: opts.Now, ctx: ctx, cancel: cancel, replay: opts.Replay,
 		connect: opts.Connect, attempts: opts.Attempts, hist: map[string]*history{},
 		layers: map[string][]docker.HistoryItem{}, learn: viewport.New(0, 0),
 	}
 	if m.interval <= 0 {
 		m.interval = 2 * time.Second
+	}
+	if m.clock == nil && m.replay != nil {
+		m.clock = m.replay.Now
 	}
 	if m.clock == nil {
 		m.clock = time.Now
@@ -282,11 +303,26 @@ func (m Model) sampleCmd() tea.Cmd {
 }
 
 func (m Model) tickCmd() tea.Cmd {
-	return tea.Tick(m.interval, func(time.Time) tea.Msg { return tickMsg{} })
+	d := m.interval
+	if m.replay != nil {
+		// A reading per recorded reading, however fast the replay plays.
+		d = max(100*time.Millisecond, time.Duration(float64(d)/m.replay.Speed()))
+	}
+	return tea.Tick(d, func(time.Time) tea.Msg { return tickMsg{} })
 }
 
-// startEvents subscribes to the engine's events, starting an hour back so
-// the Events tab and the explanations have some past to show.
+// setSpeed steps the replay's speed up (d > 0) or down.
+func (m *Model) setSpeed(d int) {
+	cur := m.replay.Speed()
+	i := 0
+	for i < len(replaySpeeds)-1 && replaySpeeds[i] < cur {
+		i++
+	}
+	i = max(0, min(len(replaySpeeds)-1, i+d))
+	m.replay.SetSpeed(replaySpeeds[i])
+	m.setStatus(fmt.Sprintf("replaying at ×%g", replaySpeeds[i]), false)
+}
+
 // startEvents subscribes to the engine's events: the last hour's at
 // first, and on reconnecting, those since the newest one harbor has (the
 // engine resolves since in seconds: addEvents drops the repeats).

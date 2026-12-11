@@ -12,7 +12,8 @@ var helpGroups = []chrome.Group{
 	{Title: "General", Items: []chrome.Binding{
 		{Keys: "1 – 5", Desc: "Containers · Images · Volumes · Events · Learn"},
 		{Keys: "tab", Desc: "next view"},
-		{Keys: "space", Desc: "pause or resume readings"},
+		{Keys: "space", Desc: "pause or resume readings (or a replay)"},
+		{Keys: "+ -", Desc: "replay faster · slower"},
 		{Keys: "? h", Desc: "toggle this help"},
 		{Keys: "q ctrl+c", Desc: "quit"},
 	}},
@@ -114,6 +115,19 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.switchTab((m.tab + numTabs - 1) % numTabs)
 	case " ":
 		m.paused = !m.paused
+		if m.replay != nil {
+			m.replay.SetPaused(m.paused)
+		}
+		return m, nil
+	case "+", "=":
+		if m.replay != nil {
+			m.setSpeed(1)
+		}
+		return m, nil
+	case "-":
+		if m.replay != nil {
+			m.setSpeed(-1)
+		}
 		return m, nil
 	}
 	if m.help {
@@ -371,7 +385,7 @@ func (m *Model) shell(c *engine.Container) tea.Cmd {
 	live, ok := m.src.(*engine.Live)
 	switch {
 	case !ok:
-		m.setStatus("a shell needs a real engine, not the demo", true)
+		m.setStatus("a shell needs a live engine, not the demo or a recording", true)
 		return nil
 	case !c.Running():
 		m.setStatus(c.Name()+" is not running: start it first (x)", true)

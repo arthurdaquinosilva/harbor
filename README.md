@@ -30,6 +30,22 @@ tuikit is a private module for now: you need read access to it (the Makefile set
 
 ![Why a container keeps restarting](docs/detail.svg)
 
+## Recording
+
+A crash loop at 3 a.m. or a CPU spike during a deploy is gone by the time you look. Record it, and replay it later
+or on another machine:
+
+```sh
+harbor record --duration 30m incident.harbor   # without the UI, until ctrl+c or 30 minutes
+harbor --record incident.harbor                # while you watch
+harbor replay incident.harbor                  # space pauses, + and - change the speed
+```
+
+A recording keeps what the engine answered, with the time it answered (containers, stats, inspect, events, images,
+disk usage), gzip-compressed: about 10 MB an hour for a dozen containers at the default interval. A replay feeds the
+same views and explanations as a live engine, at the recorded times. Logs are not recorded, and a replay cannot start
+or stop anything. A recording cut short (harbor killed, the machine crashed) plays back up to its last answer.
+
 ## How it works
 
 The `docker` command is only a client of the Docker Engine API, which the daemon serves over a Unix socket. harbor

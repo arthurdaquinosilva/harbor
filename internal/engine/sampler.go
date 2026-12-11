@@ -122,8 +122,20 @@ type Sampler struct {
 }
 
 type reading struct {
-	stats docker.Stats
-	at    time.Time
+	stats  docker.Stats
+	at     time.Time
+	before *reading // the reading before, for when the same one comes again
+}
+
+// trim keeps a reading without the chain of readings before it: one step
+// back is all a repeat needs.
+func trim(r *reading) *reading {
+	if r == nil || r.before == nil {
+		return r
+	}
+	c := *r
+	c.before = nil
+	return &c
 }
 
 // NewSampler returns a Sampler over src. now is the clock (time.Now
@@ -203,8 +215,22 @@ func (s *Sampler) Sample(ctx context.Context) (*Snapshot, error) {
 			continue
 		}
 		cur := reading{stats: *stats[i], at: now}
-		next[c.ID] = cur
 		prev, ok := s.prev[c.ID]
+		if ok && !cur.stats.Read.IsZero() && cur.stats.Read.Equal(prev.stats.Read) {
+			// The same reading again (a replay between two recorded
+			// ones): keep the rates it gave, rather than zero ones.
+			cur = prev
+			if prev.before != nil {
+				prev = *prev.before
+			} else {
+				ok = false
+			}
+		} else if ok {
+			before := prev
+			cur.before = &before
+		}
+		cur.before = trim(cur.before)
+		next[c.ID] = cur
 		s.compute(c, cur, prev, ok)
 		if ok && snap.Interval == 0 {
 			snap.Interval = cur.at.Sub(prev.at)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -74,7 +75,7 @@ func TestSamplerCounterReset(t *testing.T) {
 	a.CPUStats.CPUUsage.TotalUsage = 5e9
 	b.CPUStats.CPUUsage.TotalUsage = 1e8
 	now := time.Now()
-	s.compute(c, reading{b, now.Add(time.Second)}, reading{a, now}, true)
+	s.compute(c, reading{stats: b, at: now.Add(time.Second)}, reading{stats: a, at: now}, true)
 	if c.Primed || c.CPU != 0 {
 		t.Errorf("after reset: primed=%v cpu=%v", c.Primed, c.CPU)
 	}
@@ -115,7 +116,7 @@ func TestCgroupV1Stats(t *testing.T) {
 	var s Sampler
 	c := &Container{}
 	now := time.Now()
-	s.compute(c, reading{cur, now}, reading{prev, now.Add(-2 * time.Second)}, true)
+	s.compute(c, reading{stats: cur, at: now}, reading{stats: prev, at: now.Add(-2 * time.Second)}, true)
 	if c.Mem != 80<<20 || !c.MemCacheKnown || c.MemAnon != 70<<20 {
 		t.Errorf("memory: used %d MiB, anon %d MiB, cache known %v", c.Mem>>20, c.MemAnon>>20, c.MemCacheKnown)
 	}
@@ -125,4 +126,51 @@ func TestCgroupV1Stats(t *testing.T) {
 	if !near(c.CPU, 0.5, 1e-9) || !near(c.Throttled, 0.75, 1e-9) || !c.ThrottleKnown {
 		t.Errorf("cpu %.2f, throttled %.2f", c.CPU, c.Throttled)
 	}
+}
+
+// The same stats answer twice in a row (a replay sampling between two
+// recorded readings) keeps the rates it gave, rather than showing zero.
+func TestRepeatedReadingKeepsRates(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	src := &repeatSource{Demo: NewDemo(func() time.Time { return now })}
+	s := NewSampler(src, func() time.Time { return now })
+	var cpu []float64
+	for i := range 4 {
+		src.freeze = i == 2 // the third sample sees the second's answer again
+		snap, err := s.Sample(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range snap.Containers {
+			if c.Name() == "api" {
+				cpu = append(cpu, c.CPU)
+			}
+		}
+		now = now.Add(2 * time.Second)
+	}
+	if cpu[1] == 0 || cpu[2] != cpu[1] || cpu[3] == 0 {
+		t.Errorf("cpu over four samples: %v", cpu)
+	}
+}
+
+// repeatSource answers Stats with its last answer while frozen.
+type repeatSource struct {
+	*Demo
+	freeze bool
+	mu     sync.Mutex // the Sampler asks for stats concurrently
+	last   map[string]docker.Stats
+}
+
+func (r *repeatSource) Stats(ctx context.Context, id string) (docker.Stats, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.last == nil {
+		r.last = map[string]docker.Stats{}
+	}
+	if st, ok := r.last[id]; ok && r.freeze {
+		return st, nil
+	}
+	st, err := r.Demo.Stats(ctx, id)
+	r.last[id] = st
+	return st, err
 }

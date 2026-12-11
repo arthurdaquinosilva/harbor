@@ -29,6 +29,16 @@ func TestParseArgs(t *testing.T) {
 		{[]string{"--nope"}, false, nil, "flag provided but not defined"},
 		{[]string{"stats"}, false, nil, `unexpected argument "stats"`},
 		{[]string{"doctor", "--demo"}, false, nil, "flag provided but not defined"},
+		{[]string{"--record", "/tmp/r.harbor"}, true, func(c config) bool { return c.record == "/tmp/r.harbor" && !c.headless }, ""},
+		{[]string{"--demo", "--record", "/tmp/r.harbor"}, false, nil, "not --demo"},
+		{[]string{"record", "--interval", "1s", "--duration", "10m", "r.harbor"}, true, func(c config) bool {
+			return c.headless && c.record == "r.harbor" && c.interval == time.Second && c.duration == 10*time.Minute
+		}, ""},
+		{[]string{"record"}, false, nil, "harbor record needs one FILE"},
+		{[]string{"record", "--interval", "10ms", "r.harbor"}, false, nil, "at least 250ms"},
+		{[]string{"replay", "--speed", "4", "r.harbor"}, true, func(c config) bool { return c.replay == "r.harbor" && c.speed == 4 }, ""},
+		{[]string{"replay", "--speed", "0", "r.harbor"}, false, nil, "--speed must be above 0"},
+		{[]string{"replay", "a", "b"}, false, nil, "harbor replay needs one FILE"},
 	} {
 		var stderr bytes.Buffer
 		c, err := parseArgs(tc.args, &stderr)
@@ -52,6 +62,8 @@ func TestRunExitStatus(t *testing.T) {
 		{[]string{"--interval", "1ms"}, 2, "at least 250ms"},
 		{[]string{"--theme", "neon"}, 2, `unknown theme "neon"`},
 		{[]string{"--debug", "/nonexistent/dir/log"}, 2, "no such file"},
+		{[]string{"replay", "/nonexistent.harbor"}, 1, "no such file"},
+		{[]string{"record", "--help"}, 0, "usage: harbor record"},
 	} {
 		var stdout, stderr bytes.Buffer
 		if got := run(tc.args, &stdout, &stderr); got != tc.status || !strings.Contains(stdout.String()+stderr.String(), tc.out) {
