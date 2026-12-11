@@ -16,7 +16,9 @@
 // recording cut short (harbor killed, the machine crashed, often the very
 // thing being recorded) plays back up to its last whole line.
 //
-// Logs are not recorded: they can be large, and a replay says so.
+// Logs are not recorded: they can be large, and a replay says so. The
+// values of containers' environment variables are not recorded either:
+// they carry passwords and tokens, and recordings get shared.
 package record
 
 import (
@@ -28,6 +30,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -232,13 +235,48 @@ func (r *Recorder) Stats(ctx context.Context, id string) (docker.Stats, error) {
 }
 
 // Inspect implements engine.Source. The raw answer is recorded, for the
-// inspect view.
+// inspect view, with the values of environment variables redacted.
 func (r *Recorder) Inspect(ctx context.Context, id string) (docker.ContainerJSON, []byte, error) {
 	v, raw, err := r.Source.Inspect(ctx, id)
 	if err == nil {
-		r.w.addRaw(callInspect, id, raw)
+		if red, rerr := redactEnv(raw); rerr == nil {
+			r.w.addRaw(callInspect, id, red)
+		}
 	}
 	return v, raw, err
+}
+
+// Redacted replaces each environment variable's value in a recording.
+const Redacted = "(redacted)"
+
+// redactEnv replaces the values in Config.Env of an inspect answer:
+// environment variables carry passwords and tokens, and a recording is
+// meant to be shared. Names stay, as they say what is configured.
+func redactEnv(raw []byte) ([]byte, error) {
+	var j map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &j); err != nil {
+		return nil, err
+	}
+	var cfg map[string]json.RawMessage
+	if c, ok := j["Config"]; !ok || json.Unmarshal(c, &cfg) != nil {
+		return raw, nil
+	}
+	var env []string
+	if e, ok := cfg["Env"]; !ok || json.Unmarshal(e, &env) != nil {
+		return raw, nil
+	}
+	for i, kv := range env {
+		name, _, _ := strings.Cut(kv, "=")
+		env[i] = name + "=" + Redacted
+	}
+	var err error
+	if cfg["Env"], err = json.Marshal(env); err != nil {
+		return nil, err
+	}
+	if j["Config"], err = json.Marshal(cfg); err != nil {
+		return nil, err
+	}
+	return json.Marshal(j)
 }
 
 // Events implements engine.Source.

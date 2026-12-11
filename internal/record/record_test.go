@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -272,5 +273,39 @@ func TestNotARecording(t *testing.T) {
 		if _, err := Open(tc.path); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v, want %q", filepath.Base(tc.path), err, tc.want)
 		}
+	}
+}
+
+// Recordings get shared: environment variable values, where secrets live,
+// are not recorded, but the names are.
+func TestRecordingRedactsEnvironment(t *testing.T) {
+	raw := []byte(`{"Id":"abc","Name":"/db","Config":{"Image":"postgres:17","Env":["POSTGRES_PASSWORD=hunter2","PATH=/usr/bin","EMPTY="]},"State":{"Status":"running"}}`)
+	red, err := redactEnv(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(red)
+	if strings.Contains(s, "hunter2") || strings.Contains(s, "/usr/bin") {
+		t.Errorf("values kept: %s", s)
+	}
+	for _, want := range []string{`"POSTGRES_PASSWORD=(redacted)"`, `"PATH=(redacted)"`, `"Image":"postgres:17"`, `"Status":"running"`} {
+		if !strings.Contains(s, want) {
+			t.Errorf("missing %s in %s", want, s)
+		}
+	}
+	if _, err := redactEnv([]byte(`{"Id":"x"}`)); err != nil {
+		t.Errorf("no Config: %v", err)
+	}
+
+	// Through a recording of the demo engine, whose containers have env.
+	path, _ := recordDemo(t, 2)
+	b, _ := os.ReadFile(path)
+	zr, err := gzip.NewReader(strings.NewReader(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, _ := io.ReadAll(zr)
+	if !strings.Contains(string(all), "=(redacted)") {
+		t.Error("the demo recording holds no redacted environment")
 	}
 }
