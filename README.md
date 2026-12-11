@@ -60,8 +60,8 @@ is the fraction of CFS periods in which the container ran out of quota. `interna
 OOM flag, restart counts and events into sentences.
 
 Engines serving the same API still differ: Podman reports no CPU throttling and no memory breakdown, and restarts
-crashing containers without Docker's back-off. harbor names the engine in its header and words its explanations
-for it.
+crashing containers without Docker's back-off. Older Linux hosts use cgroup v1, whose files have other names
+(`cpu.cfs_quota_us` for `cpu.max`). harbor names the engine in its header and words its explanations for it.
 
 On a Mac, the engine runs in a Linux VM: the CPU count, memory and disk harbor shows are the VM's, not the Mac's. The
 Learn view explains why.
@@ -74,6 +74,7 @@ make race           # tests with the race detector
 make fuzz           # fuzz the log reader, sanitize and the other parsers
 make test-linux     # the suite on Linux, then live tests against the engine's default socket
 make podman-fixtures test-podman  # live tests against Podman's Docker-compatible API
+make cgroupv1-vm test-cgroupv1    # live tests on a cgroup v1 kernel, in a lima VM
 make frames         # print every screen as text, from the demo engine
 make screenshots    # regenerate docs/*.svg from the demo engine
 make fixtures       # start test containers: throttled, OOM-looping, published port, disk traffic, failed

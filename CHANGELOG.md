@@ -18,7 +18,7 @@ The first version.
 - `harbor record`, `harbor --record` and `harbor replay`: save what the engine answers and play it back in the UI.
   Environment variable values are redacted in recordings.
 - `harbor doctor`, `--debug`, `--demo`, `--host`, themes (dark, light, colorblind, mono).
-- Engines: Docker Engine (tested on colima and Linux) and Podman 6 (tested), whose differences harbor names: no
+- Engines: Docker Engine (tested on colima and Linux, and on a cgroup v1 kernel) and Podman 6 (tested), whose differences harbor names: no
   throttling counters, no memory breakdown, restarts without back-off. Docker Desktop, OrbStack and Rancher Desktop
   through socket discovery.
 - A man page, `make install`, `make dist`.

@@ -9,7 +9,7 @@ FUZZTIME ?= 30s
 # credentials rather than the public module proxy.
 export GOPRIVATE ?= github.com/arthurdaquinosilva/*
 
-.PHONY: build run check test race fuzz test-linux test-podman podman-fixtures frames live-frames screenshots fixtures fixtures-clean dist install uninstall clean
+.PHONY: build run check test race fuzz test-linux test-podman podman-fixtures cgroupv1-vm test-cgroupv1 frames live-frames screenshots fixtures fixtures-clean dist install uninstall clean
 
 build:
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(BINARY) ./cmd/harbor
@@ -84,6 +84,17 @@ test-podman: ## live tests against Podman's Docker-compatible API (make podman-f
 	$(LINUX_RUN) -v harbor-podsock:/run/podman -e DOCKER_HOST=unix:///run/podman/podman.sock golang:1.26-bookworm \
 		sh -c 'HARBOR_LIVE=1 go test ./internal/docker ./internal/ui -run Live -count=1 -v >/tmp/out 2>&1; s=$$?; \
 			grep -E "engine at|cgroup v|^(ok|FAIL|---)|SKIP|cannot|error" /tmp/out; exit $$s'
+
+# test-cgroupv1 runs the live tests against Ubuntu 20.04's Docker (26.1)
+# on a cgroup v1 kernel, in a lima VM that cgroupv1-vm creates.
+V1_HOST := unix://$(HOME)/.lima/harbor-v1/sock/docker.sock
+
+cgroupv1-vm: ## create the cgroup v1 VM (lima, Ubuntu 20.04) and start the fixtures in it
+	limactl start --name harbor-v1 --tty=false scripts/lima-cgroupv1.yaml
+	DOCKER_HOST=$(V1_HOST) $(MAKE) fixtures
+
+test-cgroupv1: ## live tests against the cgroup v1 VM (make cgroupv1-vm first; limactl delete -f harbor-v1 removes it)
+	DOCKER_HOST=$(V1_HOST) HARBOR_LIVE=1 go test ./internal/docker ./internal/ui -run Live -count=1 -v
 
 screenshots: ## write docs/*.svg from the demo engine
 	@mkdir -p docs

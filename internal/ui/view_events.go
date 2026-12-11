@@ -161,7 +161,7 @@ func (m Model) eventExplain(w, h int) string {
 	inner := widget.CardInner(w)
 	text, lvl := explain.EventIn(e, m.events)
 	body := []string{style.FG(levelColor(lvl)).Render("●") + " " + style.S.Bold.Render(explain.Subject(e)+": "+text), ""}
-	for _, l := range format.Wrap(eventMeaning(e), inner) {
+	for _, l := range format.Wrap(eventMeaning(e, m.snap.Info.CgroupVersion), inner) {
 		body = append(body, style.S.Muted.Render(l))
 	}
 	body = append(body, "", style.S.Faint.Render(fmt.Sprintf("%s %s · %s", e.Type, e.Action, e.When().Local().Format("2006-01-02 15:04:05.000"))))
@@ -169,7 +169,7 @@ func (m Model) eventExplain(w, h int) string {
 }
 
 // eventMeaning is a paragraph about an event.
-func eventMeaning(e docker.Event) string {
+func eventMeaning(e docker.Event, cgroupVersion string) string {
 	a := e.Actor.Attributes
 	action, _, _ := strings.Cut(e.Action, ":")
 	switch e.Type + " " + action {
@@ -183,7 +183,7 @@ func eventMeaning(e docker.Event) string {
 		}
 		return d
 	case "container oom":
-		return explain.Exit(137, true, 0).Detail
+		return explain.ExitOn(137, true, 0, cgroupVersion).Detail
 	case "container start":
 		return "The runtime (runc) created the container's namespaces and cgroup, mounted its layered filesystem, and started its main process as PID 1 inside them."
 	case "container create":

@@ -279,3 +279,39 @@ func TestLearnTextFits(t *testing.T) {
 		}
 	}
 }
+
+// On a cgroup v1 machine the Details card names v1's limit files, which
+// are longer than v2's: they must fit the card at every size.
+func TestCgroupV1FileNamesFit(t *testing.T) {
+	for _, sz := range frametest.Sizes {
+		m := demoModel(sz[0], sz[1])
+		v1 := *m.snap
+		v1.Info.CgroupVersion = "1"
+		m.snap = &v1
+		found := false
+		for i := range m.snap.Containers {
+			c := m.snap.Containers[i]
+			if c.Inspect == nil || c.Inspect.HostConfig.CPULimit() == 0 || c.Inspect.HostConfig.Memory == 0 {
+				continue
+			}
+			found = true
+			mm := m
+			mm.openDetail(c, modeOverview)
+			frame := ansi.Strip(mm.View())
+			// A short card may not reach these lines; where it shows them,
+			// they must be whole.
+			for label, want := range map[string]string{"CPU limit": "(cpu.cfs_quota_us quota)", "Memory    ": "(memory.limit_in_bytes)"} {
+				if strings.Contains(frame, label) && !strings.Contains(frame, want) {
+					t.Errorf("%dx%d %s: %q is cut:\n%s", sz[0], sz[1], c.Name(), want, frame)
+				}
+				if sz[1] >= 36 && !strings.Contains(frame, want) {
+					t.Errorf("%dx%d %s: %q is missing", sz[0], sz[1], c.Name(), want)
+				}
+			}
+			stop(mm)
+		}
+		if !found {
+			t.Fatal("no demo container has both a CPU and a memory limit")
+		}
+	}
+}

@@ -342,11 +342,11 @@ func (m Model) factLines(c *engine.Container) []string {
 
 	cpu := style.S.Muted.Render(fmt.Sprintf("no limit: may use all %d CPUs", m.snap.Info.NCPU))
 	if l := j.HostConfig.CPULimit(); l > 0 {
-		cpu = style.S.Subtle.Render(coresText(l)+" CPUs") + style.S.Muted.Render(" (cpu.max quota)")
+		cpu = style.S.Subtle.Render(coresText(l)+" CPUs") + style.S.Muted.Render(" ("+explain.CPUFile(m.snap.Info.CgroupVersion)+" quota)")
 	}
 	mem := style.S.Muted.Render("no limit: may use all " + format.Bytes(m.snap.Info.MemTotal))
 	if j.HostConfig.Memory > 0 {
-		mem = style.S.Subtle.Render(format.Bytes(uint64(j.HostConfig.Memory))) + style.S.Muted.Render(" (memory.max)")
+		mem = style.S.Subtle.Render(format.Bytes(uint64(j.HostConfig.Memory))) + style.S.Muted.Render(" ("+explain.MemFile(m.snap.Info.CgroupVersion)+")")
 	}
 	lines = append(lines, "", kv("CPU limit", cpu), kv("Memory", mem))
 

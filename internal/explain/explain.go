@@ -78,15 +78,40 @@ func ExitReason(code int) string {
 	return "error"
 }
 
-// Exit explains an exit code. oom is inspect's State.OOMKilled.
+// CPUFile and MemFile name the cgroup file that holds a container's CPU
+// quota or memory limit, under cgroup v1 or v2 ("1" or "2", as the engine
+// reports it; v2 when unknown).
+func CPUFile(cgroupVersion string) string {
+	if cgroupVersion == "1" {
+		return "cpu.cfs_quota_us"
+	}
+	return "cpu.max"
+}
+
+// MemFile: see CPUFile.
+func MemFile(cgroupVersion string) string {
+	if cgroupVersion == "1" {
+		return "memory.limit_in_bytes"
+	}
+	return "memory.max"
+}
+
+// Exit explains an exit code. oom is inspect's State.OOMKilled. For an
+// OOM kill it names the cgroup v2 limit file; ExitOn names the one on the
+// engine's machine.
 func Exit(code int, oom bool, memLimit int64) Finding {
+	return ExitOn(code, oom, memLimit, "2")
+}
+
+// ExitOn is Exit for a machine with the given cgroup version.
+func ExitOn(code int, oom bool, memLimit int64, cgroupVersion string) Finding {
 	if oom {
 		limit := "its memory limit"
 		if memLimit > 0 {
 			limit = "its memory limit of " + format.Bytes(uint64(memLimit))
 		}
 		return Finding{Bad, "Killed by the kernel: out of memory (exit 137)",
-			"The container used all of " + limit + " (the cgroup's memory.max). When a cgroup is full and the kernel " +
+			"The container used all of " + limit + " (the cgroup's " + MemFile(cgroupVersion) + "). When a cgroup is full and the kernel " +
 				"cannot reclaim enough page cache, its OOM killer picks the process using the most memory and sends it " +
 				"SIGKILL, which cannot be caught: 128 + 9 = exit code 137. Raise the limit (--memory) or find what grows."}
 	}
@@ -138,7 +163,7 @@ func Container(c *engine.Container, events []docker.Event, s *engine.Snapshot) [
 	policy := j.HostConfig.RestartPolicy.Name
 	switch {
 	case st.Restarting:
-		ex := Exit(st.ExitCode, st.OOMKilled, j.HostConfig.Memory)
+		ex := ExitOn(st.ExitCode, st.OOMKilled, j.HostConfig.Memory, info.CgroupVersion)
 		fs = append(fs, Finding{Bad, "Restarting: " + lowerFirst(ex.Title), ex.Detail})
 	case st.Dead:
 		fs = append(fs, Finding{Bad, "Dead", "The daemon failed to remove or stop this container cleanly, often because a mount was busy. It can only be removed."})
@@ -147,12 +172,12 @@ func Container(c *engine.Container, events []docker.Event, s *engine.Snapshot) [
 	case st.Status == "created":
 		fs = append(fs, Finding{Info, "Created, never started", "The container's filesystem and configuration exist, but its process has not been started (docker start)."})
 	case !st.Running:
-		fs = append(fs, Exit(st.ExitCode, st.OOMKilled, j.HostConfig.Memory))
+		fs = append(fs, ExitOn(st.ExitCode, st.OOMKilled, j.HostConfig.Memory, info.CgroupVersion))
 		if st.Error != "" {
 			fs = append(fs, Finding{Bad, "The runtime reported an error", st.Error})
 		}
 	case st.OOMKilled && j.RestartCount > 0:
-		fs = append(fs, Finding{Bad, "Its last run was killed: out of memory", Exit(137, true, j.HostConfig.Memory).Detail})
+		fs = append(fs, Finding{Bad, "Its last run was killed: out of memory", ExitOn(137, true, j.HostConfig.Memory, info.CgroupVersion).Detail})
 	}
 
 	if j.RestartCount > 0 {
@@ -184,7 +209,7 @@ func Container(c *engine.Container, events []docker.Event, s *engine.Snapshot) [
 		}
 		if c.MemLimitSet && c.MemFrac() >= 0.9 {
 			fs = append(fs, Finding{Warn, fmt.Sprintf("Memory at %.0f%% of its limit", c.MemFrac()*100),
-				"The kernel will first reclaim page cache, then kill the largest process (OOM) if the cgroup still needs more than memory.max."})
+				"The kernel will first reclaim page cache, then kill the largest process (OOM) if the cgroup still needs more than " + MemFile(info.CgroupVersion) + " allows."})
 		}
 	}
 	if st.Running && !st.Restarting && j.HostConfig.Memory == 0 && info.MemTotal > 0 {

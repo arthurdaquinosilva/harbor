@@ -1,0 +1,26 @@
+# A cgroup v1 host (Ubuntu 20.04 and its Docker package) for testing harbor:
+# make cgroupv1-vm test-cgroupv1. limactl delete -f harbor-v1 removes it.
+images:
+  - location: "https://cloud-images.ubuntu.com/releases/focal/release/ubuntu-20.04-server-cloudimg-arm64.img"
+    arch: "aarch64"
+  - location: "https://cloud-images.ubuntu.com/releases/focal/release/ubuntu-20.04-server-cloudimg-amd64.img"
+    arch: "x86_64"
+cpus: 2
+memory: "2GiB"
+disk: "10GiB"
+mounts: []
+containerd:
+  system: false
+  user: false
+provision:
+  - mode: system
+    script: |
+      #!/bin/sh
+      set -e
+      export DEBIAN_FRONTEND=noninteractive
+      command -v docker >/dev/null || { apt-get update -q; apt-get install -y -q docker.io; }
+      usermod -aG docker "{{.User}}" || true
+      chmod 666 /var/run/docker.sock
+portForwards:
+  - guestSocket: "/var/run/docker.sock"
+    hostSocket: "{{.Dir}}/sock/docker.sock"

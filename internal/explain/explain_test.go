@@ -108,3 +108,16 @@ func TestEventInSeesOOM(t *testing.T) {
 		t.Errorf("oom 8 s earlier should not count: %q", s)
 	}
 }
+
+// Explanations name the cgroup file that exists on the engine's machine.
+func TestCgroupFiles(t *testing.T) {
+	if f := ExitOn(137, true, 64<<20, "1"); !strings.Contains(f.Detail, "memory.limit_in_bytes") {
+		t.Errorf("v1: %s", f.Detail)
+	}
+	if f := Exit(137, true, 64<<20); !strings.Contains(f.Detail, "memory.max") {
+		t.Errorf("v2: %s", f.Detail)
+	}
+	if CPUFile("1") != "cpu.cfs_quota_us" || CPUFile("2") != "cpu.max" || CPUFile("") != "cpu.max" {
+		t.Error("CPUFile")
+	}
+}

@@ -26,6 +26,8 @@ tuikit or a shared module if both apps need it.
 - `internal/engine`: Source (reads) and Sampler (rates), plus `Demo`, the made-up engine behind tests, screenshots
   and `--demo`. Keep Demo realistic: tests and docs/*.svg depend on it.
 - `internal/explain`: exit codes, OOM, restarts, events into sentences. No UI code.
+- `internal/record`: recordings (the engine's answers, with times; env values redacted) and `Player`, which replays
+  one as a Source, streaming it so memory does not grow with its length.
 - `internal/ui`: views. `theme.go` says what each colour means; keep it true.
 
 ## Working here
@@ -35,10 +37,16 @@ tuikit or a shared module if both apps need it.
 - `make fixtures` starts test containers (throttled, OOM loop, published port, disk traffic, failed run);
   `make live-frames` renders from the real engine. Real engines find bugs the demo cannot (multi-line commands,
   digests as tags): check both.
-- Text from the engine (names, commands, logs, health output) goes through `sanitize` before it is drawn.
+- Text from the engine (names, commands, logs, health output) goes through `sanitize` before it is drawn. Treat it
+  as hostile; `make fuzz` runs the fuzz targets.
+- Cards cut lines that are too long, so `frametest` cannot see text laid out wider than its card: compare
+  `make frames` before and after a layout change, and test text widths directly (as `TestLearnTextFits` does).
+- Linux runs (`make test-linux`, `test-podman`) set GOWORK=off: a local go.work points outside the container.
 - Engines differ behind the same API (`Snapshot.Engine()`): test changes to stats or explanations with
-  `make test-linux` and `make podman-fixtures test-podman` too. Tested so far: Docker Engine (colima, Linux) and
-  Podman 6. Docker Desktop and OrbStack only through socket discovery; cgroup v1 only through a recorded payload.
+  `make test-linux` and `make podman-fixtures test-podman` too, and `make cgroupv1-vm test-cgroupv1` for cgroup v1.
+  Tested so far: Docker Engine 29 (colima, Linux), Docker 26 on cgroup v1 (lima, Ubuntu 20.04) and Podman 6.
+  Docker Desktop and OrbStack only through socket discovery.
+- Name the cgroup file that exists on the engine's machine (`explain.CPUFile`, `MemFile`), not always v2's.
 - Every view must fill every size in every theme (`frametest`), and mono must stay readable.
 - Docker for testing: colima is installed; it only shares $HOME with its VM.
 - tuikit is private: the Makefile sets GOPRIVATE.
