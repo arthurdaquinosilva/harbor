@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -562,29 +563,64 @@ func (m Model) viewLogs(c *engine.Container, w, h int) string {
 // terminal escapes (colours, cursor movement), which would corrupt the
 // frame, expands tabs and marks line breaks with ⏎.
 func sanitize(s string) string {
-	if !strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+	if utf8.ValidString(s) && !strings.ContainsFunc(s, unsafeRune) {
 		return s
 	}
 	var b strings.Builder
-	esc := false
-	for _, r := range s {
-		switch {
+	const (
+		text = iota
+		esc  // after ESC
+		csi  // ESC [ … final byte
+		osc  // ESC ] … BEL or ESC \
+	)
+	state := text
+	for i, r := range s {
+		switch state {
 		case esc:
-			if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') {
-				esc = false
+			switch r {
+			case '[':
+				state = csi
+			case ']', 'P', '_', '^': // OSC, DCS, APC, PM: strings to BEL or ST
+				state = osc
+			default:
+				state = text // a two-character sequence: ESC and r
 			}
+			continue
+		case csi:
+			if r >= 0x40 && r <= 0x7e {
+				state = text
+			}
+			continue
+		case osc:
+			if r == 0x07 || (r == '\\' && i > 0 && s[i-1] == 0x1b) {
+				state = text
+			}
+			continue
+		}
+		switch {
 		case r == 0x1b:
-			esc = true
+			state = esc
+		case r == 0x9b: // the one-character CSI
+			state = csi
 		case r == '\t':
 			b.WriteString("    ")
 		case r == '\n':
 			b.WriteString(" ⏎ ")
-		case r < 0x20 || r == 0x7f:
+		case r == utf8.RuneError:
+			b.WriteRune('\uFFFD') // an invalid byte: shown, never sent raw
+		case unsafeRune(r):
 		default:
 			b.WriteRune(r)
 		}
 	}
 	return b.String()
+}
+
+// unsafeRune reports whether r would act on the terminal or reorder the
+// text around it instead of showing: C0 and C1 controls, DEL, and the
+// bidirectional overrides and isolates (as in "Trojan Source").
+func unsafeRune(r rune) bool {
+	return r < 0x20 || (r >= 0x7f && r <= 0x9f) || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069)
 }
 
 func (m Model) viewInspect(w, h int) string {

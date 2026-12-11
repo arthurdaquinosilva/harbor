@@ -93,9 +93,11 @@ func (l *LogReader) Next() (LogLine, error) {
 
 func (l *LogReader) fill() error {
 	if l.tty {
-		s, err := l.r.ReadString('\n')
-		if s != "" {
-			l.add(Stdout, []byte(s))
+		// At most a buffer at a time: a line may be any length.
+		b, err := l.r.ReadSlice('\n')
+		l.add(Stdout, b)
+		if errors.Is(err, bufio.ErrBufferFull) {
+			return nil
 		}
 		return err
 	}
@@ -110,26 +112,49 @@ func (l *LogReader) fill() error {
 	if stream != Stdout && stream != Stderr {
 		stream = Stdout // stdin (0) or an unknown stream: show it as output
 	}
-	n := binary.BigEndian.Uint32(hdr[4:])
-	buf := make([]byte, n)
-	if _, err := io.ReadFull(l.r, buf); err != nil {
-		return io.EOF
+	// Read the frame in pieces rather than allocating its stated length:
+	// a stream read with the wrong TTY setting turns text into headers,
+	// and "hello wo" would ask for 1.8 GB.
+	n := int64(binary.BigEndian.Uint32(hdr[4:]))
+	var buf [32 << 10]byte
+	for n > 0 {
+		k, err := io.ReadFull(l.r, buf[:min(n, int64(len(buf)))])
+		l.add(stream, buf[:k])
+		n -= int64(k)
+		if err != nil {
+			return io.EOF
+		}
 	}
-	l.add(stream, buf)
 	return nil
 }
 
+// maxLineLen is the longest line harbor keeps whole: a container that
+// prints megabytes without a newline gets them split, not buffered.
+const maxLineLen = 64 << 10
+
 func (l *LogReader) add(stream int, b []byte) {
 	p := &l.partial[stream]
-	for len(b) > 0 {
-		i := bytes.IndexByte(b, '\n')
-		if i < 0 {
-			p.Write(b)
-			return
-		}
-		p.Write(b[:i])
+	emit := func() {
 		l.pending = append(l.pending, parseLine(stream, p.String()))
 		p.Reset()
+	}
+	for len(b) > 0 {
+		i := bytes.IndexByte(b, '\n')
+		seg := b
+		if i >= 0 {
+			seg = b[:i]
+		}
+		for p.Len()+len(seg) > maxLineLen { // split, rather than buffer, a huge line
+			k := maxLineLen - p.Len()
+			p.Write(seg[:k])
+			emit()
+			seg = seg[k:]
+		}
+		p.Write(seg)
+		if i < 0 {
+			return
+		}
+		emit()
 		b = b[i+1:]
 	}
 }
