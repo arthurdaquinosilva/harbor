@@ -1,19 +1,129 @@
 package ui
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"os"
+	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/muesli/termenv"
 
+	"github.com/arthurdaquinosilva/harbor/internal/docker"
+	"github.com/arthurdaquinosilva/harbor/internal/engine"
 	"github.com/arthurdaquinosilva/tuikit/frametest"
 	"github.com/arthurdaquinosilva/tuikit/style"
 )
 
-func press(m tea.Model, key string) tea.Model {
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
+func key(k string) tea.KeyMsg {
+	switch k {
+	case "enter":
+		return tea.KeyMsg{Type: tea.KeyEnter}
+	case "esc":
+		return tea.KeyMsg{Type: tea.KeyEsc}
+	case "end":
+		return tea.KeyMsg{Type: tea.KeyEnd}
+	case "down":
+		return tea.KeyMsg{Type: tea.KeyDown}
+	}
+	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+}
+
+// press sends keys and runs the commands they return that load data
+// (logs, inspect, layers), so the frame shows what a user would see.
+func press(m tea.Model, keys ...string) tea.Model {
+	for _, k := range keys {
+		var cmd tea.Cmd
+		m, cmd = m.Update(key(k))
+		m = run(m, cmd)
+	}
 	return m
+}
+
+// run executes cmd, and the commands it leads to, a few levels deep,
+// skipping ticks and anything that blocks.
+func run(m tea.Model, cmd tea.Cmd) tea.Model {
+	for depth := 0; cmd != nil && depth < 3; depth++ {
+		done := make(chan tea.Msg, 1)
+		go func() { done <- cmd() }()
+		var msg tea.Msg
+		select {
+		case msg = <-done:
+		case <-time.After(300 * time.Millisecond):
+			return m
+		}
+		switch msg := msg.(type) {
+		case tea.BatchMsg:
+			for _, c := range msg {
+				m = run(m, c)
+			}
+			return m
+		case tickMsg, nil:
+			return m
+		default:
+			m, cmd = m.Update(msg)
+		}
+	}
+	return m
+}
+
+var t0 = time.Date(2026, 12, 11, 15, 0, 0, 0, time.Local)
+
+// demoModel is a model that has watched the demo engine for a minute.
+func demoModel(w, h int) Model {
+	now := t0
+	clock := func() time.Time { return now }
+	demo := engine.NewDemo(clock)
+	m := New(Options{Version: "test", Source: demo, Now: clock})
+	mm, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	m = mm.(Model)
+	ctx := context.Background()
+	for i := 0; i < 40; i++ {
+		snap, err := m.sampler.Sample(ctx)
+		if err != nil {
+			panic(err)
+		}
+		m.apply(snap)
+		now = now.Add(2 * time.Second)
+	}
+	ectx, cancel := context.WithCancel(ctx)
+	ch, _ := demo.Events(ectx, now.Add(-time.Hour))
+	for len(ch) > 0 {
+		m.addEvents([]docker.Event{<-ch})
+	}
+	cancel()
+	is, _ := demo.Images(ctx)
+	m.images = is
+	sortImages(m.images)
+	for _, im := range is {
+		m.layers[im.ID], _ = demo.History(ctx, im.ID)
+	}
+	du, _ := demo.DiskUsage(ctx)
+	m.du, m.duTaken = &du, now.Add(-time.Minute)
+	return m
+}
+
+// screens are the key sequences that reach every screen worth checking.
+var screens = []struct{ name, keys string }{
+	{"containers", "1"},
+	{"stopped", "1 end"},
+	{"restarting", "1 end up up"},
+	{"filtered-empty", "1 / z z z enter"},
+	{"detail", "1 enter"},
+	{"detail-oom", "1 end up up enter"},
+	{"logs", "1 l"},
+	{"logs-filter", "1 l / G E T enter"},
+	{"inspect", "1 i"},
+	{"images", "2"},
+	{"layers", "2 enter down down"},
+	{"volumes", "3"},
+	{"events", "4"},
+	{"learn", "5"},
+	{"help", "?"},
+	{"confirm", "1 r"},
 }
 
 // Every view must fill every terminal size exactly, in every theme.
@@ -21,26 +131,114 @@ func TestFramesFitTerminal(t *testing.T) {
 	for _, theme := range style.Names() {
 		frametest.WithTheme(t, theme, termenv.TrueColor)
 		for _, sz := range frametest.Sizes {
-			var m tea.Model = New(Options{Version: "test"})
-			m, _ = m.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
-			for _, key := range []string{"1", "2", "3", "4", "?"} {
-				frame := press(m, key).View()
-				frametest.Check(t, fmt.Sprintf("%s/%dx%d/%s", theme, sz[0], sz[1], key), frame, sz[0], sz[1])
+			base := demoModel(sz[0], sz[1])
+			for _, s := range screens {
+				m := press(base, strings.Fields(s.keys)...)
+				name := fmt.Sprintf("%s/%dx%d/%s", theme, sz[0], sz[1], s.name)
+				frame := m.View()
+				frametest.Check(t, name, frame, sz[0], sz[1])
 				if theme == "mono" {
-					frametest.NoColour(t, key, frame)
+					frametest.NoColour(t, name, frame)
 				}
+				stop(m)
 			}
 		}
 	}
 }
 
+func TestDisconnectedAndLoading(t *testing.T) {
+	for _, sz := range frametest.Sizes {
+		m := New(Options{Attempts: []engine.Attempt{
+			{Candidate: docker.Candidate{Socket: "/var/run/docker.sock", Origin: "default"}, Err: errors.New("dial unix: no such file or directory")},
+			{Candidate: docker.Candidate{Socket: "/Users/me/.colima/default/docker.sock", Origin: "colima"}, Err: errors.New("connection refused")},
+		}})
+		mm, _ := m.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+		frame := mm.View()
+		frametest.Check(t, fmt.Sprintf("disconnected/%dx%d", sz[0], sz[1]), frame, sz[0], sz[1])
+		if !strings.Contains(frame, "No Docker engine answered") {
+			t.Errorf("%dx%d: no explanation:\n%s", sz[0], sz[1], frame)
+		}
+		loading := New(Options{Source: engine.NewDemo(nil)})
+		ml, _ := loading.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+		frametest.Check(t, fmt.Sprintf("loading/%dx%d", sz[0], sz[1]), ml.View(), sz[0], sz[1])
+	}
+}
+
 func TestTabClicks(t *testing.T) {
-	m := New(Options{})
-	m.w = 120
+	m := demoModel(120, 36)
 	for i, sp := range m.header().Layout(120) {
 		got, _ := m.Update(tea.MouseMsg{X: sp.X, Y: 2, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
 		if got.(Model).tab != tab(i) {
 			t.Errorf("clicking %q selected tab %d", sp.Label, got.(Model).tab)
 		}
+	}
+}
+
+// A click on a container's row selects it, where the row is drawn.
+func TestRowClick(t *testing.T) {
+	m := demoModel(120, 36)
+	first, _ := m.containerTableGeometry()
+	lines := strings.Split(m.View(), "\n")
+	for i := 0; i < 3; i++ {
+		got, _ := m.Update(tea.MouseMsg{X: 10, Y: first + i, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+		sel := got.(Model).selected()
+		if sel == nil || !strings.Contains(lines[first+i], sel.Name()) {
+			t.Errorf("row %d: selected %v, but the line drawn there is %q", i, sel, lines[first+i])
+		}
+	}
+}
+
+func TestDetailExplainsOOMLoop(t *testing.T) {
+	style.Set("mono")
+	defer style.Set("dark")
+	m := press(demoModel(160, 48), "1", "end", "up", "up", "enter")
+	frame := m.View()
+	for _, want := range []string{"importer", "Restarting: killed by the kernel", "Restarted 14 times", "exited 137"} {
+		if !strings.Contains(frame, want) {
+			t.Errorf("detail lacks %q:\n%s", want, frame)
+		}
+	}
+	stop(m)
+}
+
+func TestSplitInstruction(t *testing.T) {
+	for in, want := range map[string]string{
+		"/bin/sh -c #(nop)  CMD [\"nginx\"]":          "CMD|[\"nginx\"]",
+		"/bin/sh -c apt-get update":                   "RUN|apt-get update",
+		"RUN /bin/sh -c set -x && echo hi # buildkit": "RUN|set -x && echo hi",
+		"COPY docker-entrypoint.sh / # buildkit":      "COPY|docker-entrypoint.sh /",
+		"# debian.sh --arch 'arm64' out/ 'trixie'":    "FROM|base image (debian.sh --arch 'arm64' out/ 'trixie')",
+		"ENV PATH=/usr/local/bin:/usr/bin":            "ENV|PATH=/usr/local/bin:/usr/bin",
+		"|1 VERSION=3 /bin/sh -c make":                "RUN||1 VERSION=3 /bin/sh -c make",
+	} {
+		i, r := splitInstruction(in)
+		if got := i + "|" + r; got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}
+
+// TestDumpFrames prints every screen when TUIKIT_DUMP is set (make frames).
+func TestDumpFrames(t *testing.T) {
+	if os.Getenv(frametest.DumpEnv) == "" {
+		t.Skip("set " + frametest.DumpEnv + "=1 to print frames")
+	}
+	style.Set("mono")
+	defer style.Set("dark")
+	for _, sz := range [][2]int{{70, 20}, {120, 36}, {160, 48}} {
+		base := demoModel(sz[0], sz[1])
+		for _, s := range screens {
+			m := press(base, strings.Fields(s.keys)...)
+			fmt.Printf("\n===== %s %dx%d\n%s\n", s.name, sz[0], sz[1], m.View())
+			stop(m)
+		}
+	}
+}
+
+// stop ends a test model's log stream. It leaves the root context alone:
+// every screen of a test shares it with the base model.
+func stop(m tea.Model) {
+	if d := m.(Model).detail; d != nil {
+		d.stop()
 	}
 }

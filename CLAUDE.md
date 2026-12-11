@@ -19,9 +19,23 @@ pulse already has cgroup parsing (internal/linux/cgroup.go), a Source/Sampler sp
 counters, the sampler does the math), record/replay, `doctor` and `--debug`: reuse those ideas, and move code to
 tuikit or a shared module if both apps need it.
 
+## Layout
+
+- `internal/docker`: the Engine API client (socket discovery, logs demultiplexing, exec over a hijacked connection).
+  Types hold only the fields harbor uses.
+- `internal/engine`: Source (reads) and Sampler (rates), plus `Demo`, the made-up engine behind tests, screenshots
+  and `--demo`. Keep Demo realistic: tests and docs/*.svg depend on it.
+- `internal/explain`: exit codes, OOM, restarts, events into sentences. No UI code.
+- `internal/ui`: views. `theme.go` says what each colour means; keep it true.
+
 ## Working here
 
-- `make check` before committing; `make frames` to look at every view as text.
+- `make check` before committing; `make frames` to look at every view as text; `make screenshots` after visual
+  changes, and look at them.
+- `make fixtures` starts test containers (throttled, OOM loop, published port, disk traffic, failed run);
+  `make live-frames` renders from the real engine. Real engines find bugs the demo cannot (multi-line commands,
+  digests as tags): check both.
+- Text from the engine (names, commands, logs, health output) goes through `sanitize` before it is drawn.
 - Every view must fill every size in every theme (`frametest`), and mono must stay readable.
 - Docker for testing: colima is installed; it only shares $HOME with its VM.
 - tuikit is private: the Makefile sets GOPRIVATE.

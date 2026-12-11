@@ -1,0 +1,79 @@
+// Package engine turns an engine's raw, cumulative counters into the rates
+// and fractions a human wants to see, and keeps what the UI needs between
+// readings.
+//
+// The split follows pulse: a Source only reads (container lists, cgroup
+// counters as the daemon reports them: CPU nanoseconds, bytes received
+// since the container started), while the Sampler remembers the previous
+// reading and divides the differences by the time between them. The
+// daemon never says "this container uses 40% CPU"; it says "this cgroup
+// has run for N nanoseconds", and two readings make a rate.
+package engine
+
+import (
+	"context"
+	"time"
+
+	"github.com/arthurdaquinosilva/harbor/internal/docker"
+)
+
+// Source reads an engine's state. *Live (a real engine) and *Demo
+// implement it.
+type Source interface {
+	Info(ctx context.Context) (docker.Info, error)
+	Containers(ctx context.Context) ([]docker.Container, error)
+	Stats(ctx context.Context, id string) (docker.Stats, error)
+	Inspect(ctx context.Context, id string) (docker.ContainerJSON, []byte, error)
+	Events(ctx context.Context, since time.Time) (<-chan docker.Event, <-chan error)
+	Logs(ctx context.Context, id string, o docker.LogOptions) (LogStream, error)
+	Images(ctx context.Context) ([]docker.Image, error)
+	History(ctx context.Context, id string) ([]docker.HistoryItem, error)
+	DiskUsage(ctx context.Context) (docker.DiskUsage, error)
+	Action(ctx context.Context, id, action string) error
+	// Endpoint describes where the engine is, for the header and doctor.
+	Endpoint() string
+}
+
+// LogStream yields log lines until io.EOF.
+type LogStream interface {
+	Next() (docker.LogLine, error)
+	Close() error
+}
+
+// Live is a Source backed by a real engine.
+type Live struct {
+	*docker.Client
+	Origin string // why harbor chose this socket: "docker context colima"
+}
+
+// Logs implements Source.
+func (l *Live) Logs(ctx context.Context, id string, o docker.LogOptions) (LogStream, error) {
+	r, err := l.Client.Logs(ctx, id, o)
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// Endpoint implements Source.
+func (l *Live) Endpoint() string { return l.Socket() }
+
+// Connect finds an engine: the first candidate socket that answers a ping.
+// It returns every attempt's error when none does, for the caller to show.
+func Connect(ctx context.Context, host string) (*Live, []Attempt) {
+	var tries []Attempt
+	for _, c := range docker.Candidates(host) {
+		cl, err := docker.Dial(ctx, c.Socket)
+		tries = append(tries, Attempt{Candidate: c, Err: err})
+		if err == nil {
+			return &Live{Client: cl, Origin: c.Origin}, tries
+		}
+	}
+	return nil, tries
+}
+
+// Attempt is one socket harbor tried.
+type Attempt struct {
+	docker.Candidate
+	Err error
+}

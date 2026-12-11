@@ -1,0 +1,45 @@
+package ui
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
+
+	"github.com/arthurdaquinosilva/tuikit/ansisvg"
+	"github.com/arthurdaquinosilva/tuikit/style"
+)
+
+// TestScreenshots writes docs/*.svg from the demo engine when
+// HARBOR_SCREENSHOTS names a directory (make screenshots).
+func TestScreenshots(t *testing.T) {
+	dir := os.Getenv("HARBOR_SCREENSHOTS")
+	if dir == "" {
+		t.Skip("set HARBOR_SCREENSHOTS=dir to write screenshots")
+	}
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	style.Set("dark")
+	shots := []struct{ file, title, keys string }{
+		{"containers", "harbor: containers", "1 down down down down"},
+		{"detail", "harbor: why a container keeps restarting", "1 end up up enter"},
+		{"logs", "harbor: logs", "1 l"},
+		{"images", "harbor: image layers", "2 down down"},
+		{"volumes", "harbor: disk usage and volumes", "3"},
+		{"events", "harbor: events, explained", "4 down"},
+		{"learn", "harbor: learn", "5"},
+	}
+	base := demoModel(150, 42)
+	for _, sh := range shots {
+		m := press(base, strings.Fields(sh.keys)...)
+		svg := ansisvg.Render(m.View(), ansisvg.Options{Title: sh.title})
+		path := filepath.Join(dir, sh.file+".svg")
+		if err := os.WriteFile(path, []byte(svg), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		stop(m)
+		t.Log("wrote", path)
+	}
+}
