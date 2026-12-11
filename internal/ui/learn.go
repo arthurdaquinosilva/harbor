@@ -23,7 +23,7 @@ var topics = []learn.Topic{
 	},
 	{
 		Title:  "CPU: cores, quotas and throttling",
-		Source: "cgroup v2 cpu.stat and cpu.max",
+		Source: "cgroup v2 cpu.stat (usage_usec, nr_periods, nr_throttled) and cpu.max",
 		Body: []string{
 			"The kernel counts the CPU time each cgroup's processes use, in nanoseconds. harbor reads that counter every interval and divides the difference by the time between readings: 0.5 means half of one CPU's time, 2 means two CPUs busy, and the CPU column shows the same as a percentage, where 100% is one full CPU, like docker stats.",
 			"--cpus 0.5 does not pin a container to half a core. It sets a quota in cpu.max: 50 ms of CPU time in every 100 ms period, spent on any CPUs. A busy container uses its 50 ms early in the period, then every thread waits until the next period starts. The kernel counts those periods as throttled, and harbor shows the fraction: a container throttled in most periods is slower than it needs to be, and shows it as latency, not as high CPU.",
@@ -32,7 +32,7 @@ var topics = []learn.Topic{
 	},
 	{
 		Title:  "Memory: usage, cache and the OOM killer",
-		Source: "cgroup v2 memory.current, memory.stat, memory.max",
+		Source: "cgroup v2 memory.current, memory.stat (anon, file, inactive_file), memory.max",
 		Body: []string{
 			"A cgroup is charged for its processes' own memory (anon: heaps, stacks) and for the page cache of files they read and write. The cache is reclaimable, so harbor shows usage minus inactive file cache, as docker stats does. That is the number that matters against the limit.",
 			"--memory 64m sets memory.max. When the cgroup reaches it, the kernel first reclaims cache; if that is not enough, the OOM killer chooses the process using the most memory in the cgroup and kills it with SIGKILL. If that process was the container's main process, the container exits with code 137 and inspect says OOMKilled. With a restart policy it starts again, often to repeat the same fate: a crash loop.",
@@ -41,7 +41,7 @@ var topics = []learn.Topic{
 	},
 	{
 		Title:  "Exit codes",
-		Source: "GET /containers/{id}/json: ExitCode, OOMKilled",
+		Source: "GET /containers/{id}/json: State.ExitCode, State.OOMKilled",
 		Body: []string{
 			"0 means success, and any other number below 126 is the program's own way to say it failed (usually 1). Docker itself uses 125 (could not run the container), 126 (command not executable) and 127 (command not found).",
 			"Above 128, the process was killed by a signal, and the signal's number is the code minus 128: 137 is SIGKILL (9), 143 is SIGTERM (15), 139 is SIGSEGV (11), a crash. 137 with OOMKilled true is the out-of-memory killer; 137 without it is docker kill, or docker stop after the process ignored SIGTERM for 10 seconds.",
@@ -57,7 +57,7 @@ var topics = []learn.Topic{
 	},
 	{
 		Title:  "Image layers and overlayfs",
-		Source: "GET /images/{id}/history · overlayfs",
+		Source: "GET /images/{id}/history · storage driver overlay2 / overlayfs",
 		Body: []string{
 			"An image is a stack of read-only layers, each the set of files one build step added, changed or deleted. RUN, COPY and ADD create layers; ENV, CMD, EXPOSE, LABEL and the like only change the image's configuration, so they add 0 B. Layers are shared: ten images built FROM the same base store it once.",
 			"A running container gets one more, writable, layer on top, and the kernel's overlay filesystem merges them into one directory tree. Changing a file from a lower layer first copies it up into the writable layer (copy-on-write), which is why writing to large image files is slow and why databases belong on volumes. Deleting a file in a later layer only hides it: the bytes still ship in the earlier layer, so clean up in the same RUN that made the mess.",
@@ -74,7 +74,7 @@ var topics = []learn.Topic{
 	},
 	{
 		Title:  "Port publishing: -p 8080:80",
-		Source: "HostConfig.PortBindings · iptables · docker-proxy",
+		Source: "HostConfig.PortBindings · iptables DNAT · docker-proxy",
 		Body: []string{
 			"A container has its own network namespace: its own interfaces, its own localhost, an address on a private bridge network (172.17.0.0/16 by default). Its server listening on port 80 is reachable from other containers on that network, but not from the host's network.",
 			"-p 8080:80 asks Docker to forward the host's port 8080 to the container's port 80: it adds a NAT rule (iptables DNAT) that rewrites the destination of incoming packets, and starts docker-proxy for traffic from the host itself. On a Mac there is one more hop: the engine's VM gets the connection, and colima, Docker Desktop or OrbStack forward the Mac's localhost:8080 into the VM.",
@@ -83,7 +83,7 @@ var topics = []learn.Topic{
 	},
 	{
 		Title:  "Logs and exec",
-		Source: "GET /containers/{id}/logs, POST …/exec",
+		Source: "GET /containers/{id}/logs · POST /containers/{id}/exec",
 		Body: []string{
 			"Whatever a container's main process writes to stdout and stderr, the daemon stores (with the default json-file driver, in a file on the engine's machine) and serves back. Without a TTY the two streams travel multiplexed in one HTTP response: each chunk carries an 8-byte header saying which stream it belongs to and how long it is. harbor marks stderr lines in red. Logging to files inside the container bypasses all of this.",
 			"docker exec starts a new process inside an existing container: it joins the container's namespaces and cgroup (setns(2)), so it sees the same files, network and process list. harbor asks the daemon to upgrade the HTTP connection to a raw byte stream and wires your terminal to it, which is exactly what docker exec -it does.",

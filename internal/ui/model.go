@@ -15,7 +15,6 @@ import (
 	"github.com/arthurdaquinosilva/harbor/internal/docker"
 	"github.com/arthurdaquinosilva/harbor/internal/engine"
 	"github.com/arthurdaquinosilva/tuikit/chrome"
-	"github.com/arthurdaquinosilva/tuikit/format"
 	"github.com/arthurdaquinosilva/tuikit/learn"
 	"github.com/arthurdaquinosilva/tuikit/style"
 	"github.com/arthurdaquinosilva/tuikit/widget"
@@ -585,28 +584,14 @@ func (m *Model) setStatus(s string, isErr bool) {
 	m.status, m.statusErr, m.statusUntil = s, isErr, m.clock().Add(4*time.Second)
 }
 
-// minLearnWidth is the narrowest the Learn text is laid out.
-const minLearnWidth = 20
-
 func (m *Model) resizeLearn() {
 	bw, bh := chrome.BodySize(m.w, m.h)
 	m.learn.Width, m.learn.Height = max(0, widget.CardInner(bw)), max(0, widget.CardBody(bh))
-	// Below chrome's minimum size the frame says the terminal is too
-	// small, but the text is laid out anyway, and learn.Render needs a
-	// few columns to wrap in.
 	m.learn.SetContent(learnText(m.learn.Width))
 }
 
 // learnText is the Learn view's text for a viewport w wide.
-func learnText(w int) string {
-	w = max(w, minLearnWidth)
-	// learn.Render (tuikit v0.3.0) does not wrap the intro: wrap it here.
-	var intro []string
-	for _, l := range format.Wrap(learnIntro, w) {
-		intro = append(intro, style.S.Muted.Render(l))
-	}
-	return strings.Join(intro, "\n") + "\n\n" + learn.Render("", topics, w)
-}
+func learnText(w int) string { return learn.Render(learnIntro, topics, w) }
 
 const learnIntro = "What harbor shows, where Docker keeps it, and why the numbers behave as they do."
 
