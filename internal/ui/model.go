@@ -9,19 +9,25 @@ import (
 
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/arthurdaquinosilva/harbor/internal/docker"
 	"github.com/arthurdaquinosilva/harbor/internal/engine"
 	"github.com/arthurdaquinosilva/tuikit/chrome"
 	"github.com/arthurdaquinosilva/tuikit/learn"
+	"github.com/arthurdaquinosilva/tuikit/style"
 	"github.com/arthurdaquinosilva/tuikit/widget"
 )
 
-// The logo: "harbor" drawn two rows tall with half blocks.
-var logo = chrome.Logo{Rows: [2][]string{
-	{"█ █", "▄▀█", "█▀█", "█▄▄", "█▀█", "█▀█"},
-	{"█▀█", "█▀█", "█▀▄", "█▄█", "█▄█", "█▀▄"},
-}}
+// The logo: "harbor" drawn two rows tall with half blocks, in the colours
+// of the sea (pulse's runs blue to purple).
+var logo = chrome.Logo{
+	Rows: [2][]string{
+		{"█ █", "▄▀█", "█▀█", "█▄▄", "█▀█", "█▀█"},
+		{"█▀█", "█▀█", "█▀▄", "█▄█", "█▄█", "█▀▄"},
+	},
+	Colors: func() []lipgloss.Color { return []lipgloss.Color{style.C.Teal, style.C.Cyan, style.C.Blue} },
+}
 
 type tab int
 
