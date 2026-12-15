@@ -3,6 +3,8 @@ package engine
 import (
 	"context"
 	"fmt"
+
+	"github.com/arthurdaquinosilva/harbor/internal/docker"
 )
 
 // Kind is what an operation acts on.
@@ -30,6 +32,7 @@ const (
 	Unpause Verb = "unpause"
 	Kill    Verb = "kill"
 	Remove  Verb = "remove"
+	Update  Verb = "update" // a container's limits
 )
 
 // Op is one change harbor asks the engine to make. None is ever forced:
@@ -44,10 +47,15 @@ type Op struct {
 	// AnonVolumes, when removing a container, removes the volumes docker
 	// made for it without a name.
 	AnonVolumes bool
+	// Limits are the ones Update sets.
+	Limits docker.Limits
 }
 
 // Do implements Source.
 func (l *Live) Do(ctx context.Context, op Op) (int64, error) {
+	if op.Kind == KindContainer && op.Verb == Update {
+		return 0, l.UpdateLimits(ctx, op.ID, op.Limits)
+	}
 	if op.Kind == KindContainer && op.Verb != Remove {
 		return 0, l.Action(ctx, op.ID, string(op.Verb))
 	}

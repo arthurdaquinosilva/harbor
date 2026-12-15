@@ -277,6 +277,8 @@ func Event(e docker.Event) (string, Level) {
 			return "created from " + a["image"], Info
 		case "destroy":
 			return "removed", Info
+		case "update":
+			return "limits changed", Info
 		case "pause", "unpause":
 			return action + "d", Info
 		case "health_status":

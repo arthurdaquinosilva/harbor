@@ -287,6 +287,21 @@ type Stats struct {
 	} `json:"blkio_stats"`
 }
 
+// MemUsed is the cgroup's memory charge minus its inactive file cache, as
+// the docker CLI computes it. The keys differ between cgroup v2
+// (inactive_file) and v1 (total_inactive_file).
+func (s Stats) MemUsed() uint64 {
+	m := s.MemoryStats
+	cache, ok := m.Stats["inactive_file"]
+	if !ok {
+		cache = m.Stats["total_inactive_file"]
+	}
+	if cache > m.Usage {
+		return 0
+	}
+	return m.Usage - cache
+}
+
 // Event is one entry of GET /events.
 type Event struct {
 	Type   string // container, image, volume, network, daemon…

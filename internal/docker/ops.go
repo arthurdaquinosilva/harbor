@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -221,4 +222,38 @@ func readPull(r io.Reader, progress func(PullProgress)) error {
 			progress(p)
 		}
 	}
+}
+
+// Limits are a container's CPU and memory limits, as POST
+// /containers/{id}/update takes them. Zero leaves one as it is: the API
+// has no way to take a limit away.
+type Limits struct {
+	NanoCPUs   int64 `json:"NanoCpus,omitempty"`
+	CPUQuota   int64 `json:"CpuQuota,omitempty"` // for a container made with --cpu-quota, which refuses NanoCPUs
+	CPUPeriod  int64 `json:"CpuPeriod,omitempty"`
+	Memory     int64 `json:",omitempty"`
+	MemorySwap int64 `json:",omitempty"` // memory and swap together; -1 for no limit
+}
+
+// UpdateLimits is POST /containers/{id}/update. Engines accept a memory
+// limit below what the container uses, and the kernel then kills it at
+// once, so this looks first, and refuses.
+func (c *Client) UpdateLimits(ctx context.Context, id string, l Limits) error {
+	var now ContainerJSON
+	if l.Memory > 0 {
+		var err error
+		if now, _, err = c.Inspect(ctx, id); err != nil {
+			return err
+		}
+	}
+	if now.State.Running || now.State.Paused || now.State.Restarting { // Podman has no stats for a stopped one
+		st, err := c.Stats(ctx, id)
+		if err != nil {
+			return fmt.Errorf("cannot tell how much memory it uses: %w", err)
+		}
+		if used := st.MemUsed(); used >= uint64(l.Memory) {
+			return &APIError{Status: http.StatusConflict, Message: fmt.Sprintf("it now uses %d MiB, and a limit of %d MiB would kill it", used>>20, l.Memory>>20)}
+		}
+	}
+	return c.post(ctx, "/containers/"+url.PathEscape(id)+"/update", nil, l, nil)
 }

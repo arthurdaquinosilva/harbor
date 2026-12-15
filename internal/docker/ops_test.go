@@ -160,3 +160,32 @@ func FuzzReadPull(f *testing.F) {
 		})
 	})
 }
+
+// An engine accepts a memory limit below what the container uses, and the
+// kernel kills it: harbor must not ask.
+func TestLimitsThatWouldKillAreNotSent(t *testing.T) {
+	var sent string
+	sock := fakeEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/abc/json"):
+			io.WriteString(w, `{"State":{"Running":true}}`)
+		case strings.HasSuffix(r.URL.Path, "/stats"):
+			io.WriteString(w, `{"memory_stats":{"usage":104857600,"stats":{"inactive_file":52428800}}}`) // 50 MiB
+		case strings.HasSuffix(r.URL.Path, "/update"):
+			b, _ := io.ReadAll(r.Body)
+			sent = strings.TrimSpace(string(b))
+			io.WriteString(w, `{"Warnings":null}`)
+		}
+	}))
+	ctx := context.Background()
+	c, err := Dial(ctx, sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.UpdateLimits(ctx, "abc", Limits{Memory: 50 << 20, MemorySwap: 100 << 20}); err == nil || sent != "" {
+		t.Errorf("sent %q, %v", sent, err)
+	}
+	if err := c.UpdateLimits(ctx, "abc", Limits{NanoCPUs: 1.5e9, Memory: 60 << 20, MemorySwap: 120 << 20}); err != nil || sent != `{"NanoCpus":1500000000,"Memory":62914560,"MemorySwap":125829120}` {
+		t.Errorf("sent %q, %v", sent, err)
+	}
+}

@@ -147,6 +147,14 @@ func (d *Demo) doContainer(op Op) error {
 	case Pause:
 		c.state = "paused"
 		d.emit("container", "pause", id, c.name, "image", c.image)
+	case Update:
+		if l := op.Limits; l.NanoCPUs > 0 {
+			c.cpuLimit = float64(l.NanoCPUs) / 1e9
+		}
+		if l := op.Limits; l.Memory > 0 {
+			c.memLimit = uint64(l.Memory)
+		}
+		d.emit("container", "update", id, c.name, "image", c.image)
 	case Unpause:
 		c.state = "running"
 		d.emit("container", "unpause", id, c.name, "image", c.image)

@@ -46,6 +46,7 @@ var commands = []command{
 	{name: "Restart the container", keys: "r", in: onContainer, key: "r"},
 	{name: "Pause or resume the container", keys: "p", in: onContainer, key: "p"},
 	{name: "Kill the container", keys: "K", in: onContainer, key: "K"},
+	{name: "Change the container's CPU and memory limits", keys: "u", in: onContainer, key: "u"},
 	{name: "Remove the container, after a preview", keys: "d", in: onContainer, key: "d"},
 	{name: "Filter containers", keys: "/", in: inView, tab: tabContainers, key: "/"},
 	{name: "Sort containers by name, CPU, memory", keys: "s", in: inView, tab: tabContainers, key: "s"},

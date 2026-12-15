@@ -35,6 +35,7 @@ var helpGroups = []chrome.Group{
 		{Keys: "r", Desc: "restart"},
 		{Keys: "p", Desc: "pause or resume"},
 		{Keys: "K", Desc: "kill (SIGKILL)"},
+		{Keys: "u", Desc: "change the CPU and memory limits, after a preview"},
 		{Keys: "d", Desc: "remove, after showing what goes and what stays"},
 		{Keys: "/", Desc: "filter by name, image or ID"},
 		{Keys: "s", Desc: "sort by name, CPU, memory"},
@@ -291,6 +292,8 @@ func (m Model) containersKey(k string) (tea.Model, tea.Cmd) {
 		return m, m.openContainerPlan(c)
 	case "K":
 		return m, m.kill(c)
+	case "u":
+		return m, m.askLimits(c)
 	case "enter":
 		return m, m.openDetail(c, modeOverview)
 	case "l":
@@ -415,7 +418,7 @@ func (m Model) detailKey(k string) (tea.Model, tea.Cmd) {
 	}
 	if d.proj != "" { // a project's merged logs: no container to act on
 		switch k {
-		case "o", "l", "n", "i", "e", "v", "x", "r", "p", "d", "K":
+		case "o", "l", "n", "i", "e", "v", "x", "r", "p", "d", "K", "u":
 			return m, nil
 		}
 	}
@@ -424,6 +427,8 @@ func (m Model) detailKey(k string) (tea.Model, tea.Cmd) {
 		return m, m.openContainerPlan(c)
 	case "K":
 		return m, m.kill(c)
+	case "u":
+		return m, m.askLimits(c)
 	case "o":
 		d.mode = modeOverview
 		return m, nil

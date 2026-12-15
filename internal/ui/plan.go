@@ -152,6 +152,9 @@ func (m Model) planKey(k string) (tea.Model, tea.Cmd) {
 
 // planLayout places the explanation and the list of what it acts on.
 func planLayout(w, h, items int) (side bool, textW, textH, listW, listH int) {
+	if items == 0 { // the explanation is all there is
+		return false, w, h, w, 0
+	}
 	if w >= 110 {
 		ws := layout.Split(w, 0.58, 0.42)
 		return true, ws[0], h, ws[1], h
@@ -181,7 +184,7 @@ func (m Model) planTexts(textW, listW int) (text, list []string) {
 		size := bound.Of(format.Bytes(uint64(n)))
 		head = style.S.Muted.Render("Frees ") + style.S.Big.Render(size) + style.S.Muted.Render("  on "+machine(m.snap.Info)+"'s disk")
 	}
-	text = append([]string{head, ""}, m.findingLines(p.Points, inner)...)
+	text = append([]string{head, ""}, m.findingLines(p.Points, min(inner, 110))...) // longer lines are hard to read
 
 	inner = widget.CardInner(listW)
 	const sizeW = 9
@@ -399,6 +402,8 @@ func gerund(v engine.Verb) string {
 		return "removing"
 	case engine.Pause:
 		return "pausing"
+	case engine.Update:
+		return "changing the limits of"
 	case engine.Unpause:
 		return "resuming"
 	}
@@ -610,5 +615,32 @@ func (m *Model) askPull() tea.Cmd {
 		text = im.Name()
 	}
 	m.input = &input{label: "Pull image", text: text, set: func(*Model, string) {}, done: func(m *Model, s string) tea.Cmd { return m.startPull(s) }}
+	return nil
+}
+
+// askLimits asks for new limits for c, then shows what they would do.
+func (m *Model) askLimits(c *engine.Container) tea.Cmd {
+	if c == nil || !m.mayChange() {
+		return nil
+	}
+	id := c.ID
+	m.input = &input{label: "Limits for " + sanitize(c.Name()), text: plan.LimitsText(c), set: func(*Model, string) {}, done: func(m *Model, s string) tea.Cmd {
+		cpus, mem, err := plan.ParseLimits(s)
+		if err != nil {
+			m.setStatus(sanitize(err.Error()), true)
+			return nil
+		}
+		build := func(s plan.State, _ bool) (plan.Plan, bool) {
+			c := s.Snap.Find(id)
+			if c == nil {
+				return plan.Plan{}, false
+			}
+			return plan.UpdateLimits(s, c, cpus, mem), true
+		}
+		if p, ok := build(m.planState(), false); ok && m.mayChange() {
+			m.plan = &planView{p: p, build: build}
+		}
+		return nil
+	}}
 	return nil
 }

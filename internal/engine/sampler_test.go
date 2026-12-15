@@ -82,13 +82,18 @@ func TestSamplerCounterReset(t *testing.T) {
 }
 
 func TestMemUsedCgroupV1AndV2(t *testing.T) {
-	if got := memUsed(100, map[string]uint64{"inactive_file": 30}); got != 70 {
+	used := func(usage uint64, cache string, n uint64) uint64 {
+		var s docker.Stats
+		s.MemoryStats.Usage, s.MemoryStats.Stats = usage, map[string]uint64{cache: n}
+		return s.MemUsed()
+	}
+	if got := used(100, "inactive_file", 30); got != 70 {
 		t.Errorf("v2: %d", got)
 	}
-	if got := memUsed(100, map[string]uint64{"total_inactive_file": 40}); got != 60 {
+	if got := used(100, "total_inactive_file", 40); got != 60 {
 		t.Errorf("v1: %d", got)
 	}
-	if got := memUsed(10, map[string]uint64{"inactive_file": 30}); got != 0 {
+	if got := used(10, "inactive_file", 30); got != 0 {
 		t.Errorf("underflow: %d", got)
 	}
 }

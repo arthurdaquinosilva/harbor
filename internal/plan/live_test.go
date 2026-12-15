@@ -158,6 +158,40 @@ func TestSandbox(t *testing.T) {
 		t.Error("the engine removed a running container")
 	}
 
+	// New limits apply at once, nothing restarts, and one that would kill
+	// the container is refused.
+	for _, want := range []struct {
+		cpus float64
+		mem  int64
+	}{{0.5, 64 << 20}, {1, 128 << 20}, {0, 96 << 20}, {0.75, 0}} {
+		before := byName(s, "loner")
+		s = run(UpdateLimits(s, before, want.cpus, want.mem))
+		c := byName(s, "loner")
+		h := c.Inspect.HostConfig
+		if want.cpus > 0 && h.CPULimit() != want.cpus || want.mem > 0 && (h.Memory != want.mem || int64(c.MemLimit) != want.mem) {
+			t.Errorf("limits %v: now %v CPUs, %d (stats say %d)", want, h.CPULimit(), h.Memory, c.MemLimit)
+		}
+		if !c.Running() || !c.Inspect.State.StartedAt.Equal(before.Inspect.State.StartedAt) {
+			t.Errorf("limits %v: it did not keep running", want)
+		}
+	}
+	s = run(UpdateLimits(s, byName(s, "failed"), 0.5, 64<<20)) // a stopped one
+	if s.Snap.Engine() == "Podman" {                           // which shows them once it has started
+		if _, err := l.Do(ctx, startOp(byName(s, "failed"))); err != nil {
+			t.Error(err)
+		}
+		time.Sleep(time.Second) // it ends by itself
+		s = state()
+	}
+	if h := byName(s, "failed").Inspect.HostConfig; h.CPULimit() != 0.5 || h.Memory != 64<<20 {
+		t.Errorf("stopped: %v CPUs, %d", h.CPULimit(), h.Memory)
+	}
+	if err := l.UpdateLimits(ctx, byName(s, "loner").ID, docker.Limits{Memory: 1, MemorySwap: 2}); err == nil {
+		t.Error("a limit that kills it was sent")
+	} else {
+		t.Logf("limit below use: %v", err)
+	}
+
 	volumes := len(s.Disk.Volumes)
 	p := RemoveContainer(s, byName(s, "loner"), true)
 	if p.Anon != 1 || !p.Loses {

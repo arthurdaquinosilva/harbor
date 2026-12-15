@@ -287,7 +287,7 @@ func (s *Sampler) compute(c *Container, cur, prev reading, primed bool) {
 	st := cur.stats
 	c.Sampled = true
 	ms := st.MemoryStats
-	c.Mem = memUsed(ms.Usage, ms.Stats)
+	c.Mem = st.MemUsed()
 	c.MemAnon = first(ms.Stats, "anon", "total_rss", "rss")
 	c.MemFile = first(ms.Stats, "file", "total_cache", "cache")
 	c.MemLimit = ms.Limit
@@ -336,13 +336,6 @@ func (s *Sampler) compute(c *Container, cur, prev reading, primed bool) {
 	prd, pwr := blkTotals(p)
 	c.RxBps, c.TxBps = rate(c.RxTotal, prx, dt), rate(c.TxTotal, ptx, dt)
 	c.ReadBps, c.WriteBps = rate(c.ReadTotal, prd, dt), rate(c.WriteTotal, pwr, dt)
-}
-
-// memUsed is the cgroup's memory charge minus its inactive file cache, as
-// the docker CLI computes it. The keys differ between cgroup v2
-// (inactive_file) and v1 (total_inactive_file).
-func memUsed(usage uint64, stats map[string]uint64) uint64 {
-	return sub(usage, first(stats, "inactive_file", "total_inactive_file"))
 }
 
 func first(m map[string]uint64, keys ...string) uint64 {
