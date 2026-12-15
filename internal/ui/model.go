@@ -14,6 +14,8 @@ import (
 
 	"github.com/arthurdaquinosilva/harbor/internal/docker"
 	"github.com/arthurdaquinosilva/harbor/internal/engine"
+	"github.com/arthurdaquinosilva/harbor/internal/explain"
+	"github.com/arthurdaquinosilva/harbor/internal/plan"
 	"github.com/arthurdaquinosilva/tuikit/chrome"
 	"github.com/arthurdaquinosilva/tuikit/learn"
 	"github.com/arthurdaquinosilva/tuikit/style"
@@ -129,9 +131,18 @@ type Model struct {
 	sortBy   sortKey
 	runOnly  bool
 	rowIDs   []string // the visible rows, as last built
+	rowList  []row
+	grouped  bool            // containers under their compose project
+	folded   map[string]bool // projects whose containers are hidden
+	watch    explain.Watch
+	signs    []explain.Sign // what the "What's happening" card says
 	detail   *detail
 	question *question
 	input    *input
+	plan     *planView
+	menu     *menu
+	job      *job
+	pull     *pull
 
 	// Images tab.
 	images      []docker.Image
@@ -147,8 +158,11 @@ type Model struct {
 	duBusy  bool
 	vcur    widget.Cursor
 	duTaken time.Time
+	nets    []docker.Network
 
-	learn viewport.Model
+	learn    viewport.Model
+	learning bool // Learn is open over the current screen, by w
+	helpOff  int
 
 	status      string
 	statusErr   bool
@@ -158,14 +172,16 @@ type Model struct {
 // question is a pending confirmation.
 type question struct {
 	msg string
-	yes func() tea.Cmd
+	yes func(m *Model) tea.Cmd
 }
 
-// input is the footer's text field, for filters.
+// input is the footer's text field: a filter, which applies as it is
+// typed, or with done, a question answered by enter.
 type input struct {
 	label string
 	text  string
 	set   func(m *Model, s string)
+	done  func(m *Model, s string) tea.Cmd
 }
 
 type sortKey int
@@ -185,7 +201,7 @@ func New(opts Options) Model {
 	m := Model{
 		version: opts.Version, interval: opts.Interval, clock: opts.Now, ctx: ctx, cancel: cancel, replay: opts.Replay,
 		connect: opts.Connect, attempts: opts.Attempts, hist: map[string]*history{},
-		layers: map[string][]docker.HistoryItem{}, learn: viewport.New(0, 0),
+		layers: map[string][]docker.HistoryItem{}, learn: viewport.New(0, 0), grouped: true, folded: map[string]bool{},
 	}
 	if m.interval <= 0 {
 		m.interval = 2 * time.Second
@@ -240,9 +256,7 @@ type (
 	}
 	logMsg struct {
 		gen   int
-		lines []docker.LogLine
-		done  bool
-		err   error
+		items []logItem
 	}
 	inspectMsg struct {
 		id  string
@@ -259,14 +273,13 @@ type (
 		err   error
 	}
 	diskMsg struct {
-		du  *docker.DiskUsage
-		err error
-	}
-	actionMsg struct {
-		what string
+		du   *docker.DiskUsage
+		nets []docker.Network
 		err  error
 	}
-	statusMsg struct {
+	// resampleMsg is a reading taken between ticks, after a change.
+	resampleMsg snapMsg
+	statusMsg   struct {
 		text string
 		err  bool
 	}
@@ -298,6 +311,18 @@ func (m Model) sampleCmd() tea.Cmd {
 		defer cancel()
 		snap, err := s.Sample(ctx)
 		return snapMsg{snap, err}
+	}
+}
+
+// resampleCmd reads the engine at once, to show what an operation did. It
+// uses its own Sampler: the regular one may be in the middle of a reading.
+func (m Model) resampleCmd() tea.Cmd {
+	src, ctx, now := m.src, m.ctx, m.clock
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		snap, err := engine.NewSampler(src, now).Sample(ctx)
+		return resampleMsg{snap, err}
 	}
 }
 
@@ -416,6 +441,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.tickCmd()
 
+	case resampleMsg:
+		if msg.err == nil && m.snap != nil && !msg.snap.Time.Before(m.snap.Time) {
+			m.adopt(msg.snap)
+		}
+		return m, nil
+
 	case eventsStartMsg:
 		if msg.gen != m.eventsGen || msg.ch == nil {
 			return m, nil
@@ -435,13 +466,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.eventsErr, m.eventsWait = nil, 0
 		}
 		m.addEvents(msg.events)
+		resume := m.resumeLogs(msg.events)
 		if msg.closed {
 			m.eventsErr = msg.err
 			m.eventsWait = min(max(2*m.eventsWait, eventsWaitMin), eventsWaitMax)
 			gen := m.eventsGen
-			return m, tea.Tick(m.eventsWait, func(time.Time) tea.Msg { return eventsRetryMsg{gen} })
+			return m, tea.Batch(resume, tea.Tick(m.eventsWait, func(time.Time) tea.Msg { return eventsRetryMsg{gen} }))
 		}
-		return m, waitEvents(m.eventsCh, m.eventsErrc, msg.gen)
+		return m, tea.Batch(resume, waitEvents(m.eventsCh, m.eventsErrc, msg.gen))
 	case eventsRetryMsg:
 		if msg.gen != m.eventsGen || m.src == nil {
 			return m, nil
@@ -450,12 +482,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case logMsg:
 		if d := m.detail; d != nil && msg.gen == d.logGen {
-			d.addLogs(msg.lines)
-			if msg.done {
-				d.logDone, d.logErr = true, msg.err
-				return m, nil
-			}
-			return m, waitLogs(d.logCh, d.logGen)
+			m.addLogs(msg.items)
+			return m, waitLogs(d.logCtx, d.logCh, d.logGen)
 		}
 		return m, nil
 	case inspectMsg:
@@ -475,20 +503,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case diskMsg:
 		m.duBusy = false
-		m.du, m.duErr = msg.du, msg.err
-		m.duTaken = m.clock()
+		m.duErr = msg.err
+		if msg.err == nil {
+			m.du, m.nets, m.duTaken = msg.du, msg.nets, m.clock()
+			if m.plan != nil {
+				m.plan.wait = false
+				m.replan()
+			}
+		}
 		return m, nil
 
-	case actionMsg:
-		if msg.err != nil {
-			m.setStatus(msg.what+": "+msg.err.Error(), true)
-		} else {
-			m.setStatus(msg.what, false)
-		}
-		if m.sampler == nil {
-			return m, nil
-		}
-		return m, m.sampleCmd()
+	case jobMsg:
+		return m, m.jobDone(msg)
+	case pullMsg:
+		return m, m.pullProgress(msg)
 	case statusMsg:
 		m.setStatus(msg.text, msg.err)
 		return m, nil
@@ -521,6 +549,26 @@ func (m *Model) apply(s *engine.Snapshot) {
 		if !seen[id] {
 			delete(m.hist, id)
 		}
+	}
+	m.signs = m.watch.Update(s)
+	m.rebuildRows()
+}
+
+// adopt shows a reading taken between ticks: the containers there are and
+// their states, with the rates of the last regular one.
+func (m *Model) adopt(s *engine.Snapshot) {
+	for _, c := range s.Containers {
+		old := m.snap.Find(c.ID)
+		if old == nil || !c.Sampled || !old.Primed {
+			continue
+		}
+		base, insp, state := c.Container, c.Inspect, *old
+		state.Container, state.Inspect = base, insp
+		*c = state
+	}
+	m.snap = s
+	if d := m.detail; d != nil && d.proj == "" && s.Find(d.id) == nil {
+		m.closeDetail()
 	}
 	m.rebuildRows()
 }
@@ -596,7 +644,8 @@ func learnText(w int) string { return learn.Render(learnIntro, topics, w) }
 const learnIntro = "What harbor shows, where Docker keeps it, and why the numbers behave as they do."
 
 func (m *Model) switchTab(t tab) tea.Cmd {
-	m.tab, m.help, m.detail, m.layersFocus = t, false, nil, false
+	m.closeDetail()
+	m.tab, m.help, m.layersFocus, m.plan, m.menu, m.learning = t, false, false, nil, nil, false
 	switch t {
 	case tabImages:
 		if m.src != nil {
@@ -638,11 +687,12 @@ func (m *Model) loadDisk() tea.Cmd {
 	m.duBusy = true
 	src, ctx := m.src, m.ctx
 	return func() tea.Msg {
+		nets, _ := src.Networks(ctx) // a recording has none: plans are not made from it
 		du, err := src.DiskUsage(ctx)
 		if err != nil {
-			return diskMsg{nil, err}
+			return diskMsg{nil, nil, err}
 		}
-		return diskMsg{&du, nil}
+		return diskMsg{&du, nets, nil}
 	}
 }
 
@@ -700,30 +750,26 @@ func (m *Model) rebuildRows() {
 		}
 		return a.Name() < b.Name()
 	})
-	m.rowIDs = m.rowIDs[:0]
-	for _, c := range list {
-		m.rowIDs = append(m.rowIDs, c.ID)
-	}
-	m.ccur.Pos = 0
-	for i, id := range m.rowIDs {
-		if id == m.selID {
+	m.rowList = m.groupRows(list)
+	m.rowIDs = make([]string, len(m.rowList))
+	m.ccur.Pos = -1
+	first := 0 // a container, whose live cards say more than a project's line
+	for i, r := range m.rowList {
+		m.rowIDs[i] = r.id()
+		if r.id() == m.selID {
 			m.ccur.Pos = i
 		}
+		if r.c != nil && (first == 0 && m.rowList[0].proj != nil) {
+			first = i
+		}
+	}
+	if m.ccur.Pos < 0 {
+		m.ccur.Pos = first
 	}
 	if len(m.rowIDs) > 0 {
 		m.selID = m.rowIDs[m.ccur.Pos]
 	}
 	m.ccur.Scroll(len(m.rowIDs), m.containerRows())
-}
-
-func (m Model) rows() []*engine.Container {
-	out := make([]*engine.Container, 0, len(m.rowIDs))
-	for _, id := range m.rowIDs {
-		if c := m.snap.Find(id); c != nil {
-			out = append(out, c)
-		}
-	}
-	return out
 }
 
 func (m Model) selected() *engine.Container {
@@ -742,23 +788,52 @@ func (m *Model) moveContainer(d int) {
 
 // act runs a lifecycle action on c, asking first unless it is harmless
 // (start, pause, resume).
-func (m *Model) act(c *engine.Container, action string) tea.Cmd {
-	if c == nil || m.src == nil {
+func (m *Model) act(c *engine.Container, v engine.Verb) tea.Cmd {
+	if c == nil || !m.mayChange() {
 		return nil
 	}
-	src, ctx, id, name := m.src, m.ctx, c.ID, c.Name()
-	verbs := map[string]string{"start": "Start", "stop": "Stop", "restart": "Restart", "pause": "Pause", "unpause": "Resume", "kill": "Kill"}
-	done := map[string]string{"start": "started", "stop": "stopped", "restart": "restarted", "pause": "paused", "unpause": "resumed", "kill": "killed"}
-	run := func() tea.Cmd {
-		return func() tea.Msg {
-			ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-			defer cancel()
-			return actionMsg{name + " " + done[action], src.Action(ctx, id, action)}
-		}
+	name := sanitize(c.Name())
+	verbs := map[engine.Verb]string{engine.Stop: "Stop " + name + "?", engine.Restart: "Restart " + name + "?",
+		engine.Kill: "Kill " + name + "? SIGKILL gives it no chance to finish writing"}
+	done := map[engine.Verb]string{engine.Start: "started", engine.Stop: "stopped", engine.Restart: "restarted", engine.Pause: "paused",
+		engine.Unpause: "resumed", engine.Kill: "killed"}
+	p := plan.Plan{Title: string(v) + " " + name, Done: name + " " + done[v],
+		Ops: []engine.Op{{Verb: v, Kind: engine.KindContainer, ID: c.ID, Name: c.Name()}}}
+	if v == engine.Stop {
+		p.Ops = plan.StopOps(c)
 	}
-	if action == "start" || action == "unpause" || action == "pause" {
-		return run()
+	if q := verbs[v]; q != "" {
+		m.question = &question{msg: q, yes: func(m *Model) tea.Cmd { return m.startJob(p) }}
+		return nil
 	}
-	m.question = &question{msg: verbs[action] + " " + name + "?", yes: run}
+	return m.startJob(p)
+}
+
+// toggle stops a container, or starts a stopped one.
+func (m *Model) toggle(c *engine.Container) tea.Cmd {
+	if c == nil {
+		return nil
+	}
+	if plan.Alive(c) {
+		return m.act(c, engine.Stop)
+	}
+	return m.act(c, engine.Start)
+}
+
+func (m *Model) pauseToggle(c *engine.Container) tea.Cmd {
+	switch {
+	case c != nil && c.State == "paused":
+		return m.act(c, engine.Unpause)
+	case c != nil && c.Running():
+		return m.act(c, engine.Pause)
+	}
 	return nil
+}
+
+func (m *Model) kill(c *engine.Container) tea.Cmd {
+	if c != nil && !plan.Alive(c) {
+		m.setStatus(sanitize(c.Name())+" is not running", true)
+		return nil
+	}
+	return m.act(c, engine.Kill)
 }

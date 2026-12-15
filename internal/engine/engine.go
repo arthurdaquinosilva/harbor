@@ -30,7 +30,11 @@ type Source interface {
 	Images(ctx context.Context) ([]docker.Image, error)
 	History(ctx context.Context, id string) ([]docker.HistoryItem, error)
 	DiskUsage(ctx context.Context) (docker.DiskUsage, error)
-	Action(ctx context.Context, id, action string) error
+	Networks(ctx context.Context) ([]docker.Network, error)
+	// Do runs one operation, and returns the bytes it freed when the
+	// engine says.
+	Do(ctx context.Context, op Op) (freed int64, err error)
+	Pull(ctx context.Context, ref string, progress func(docker.PullProgress)) error
 	// Endpoint describes where the engine is, for the header and doctor.
 	Endpoint() string
 }

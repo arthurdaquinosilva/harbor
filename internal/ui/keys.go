@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"maps"
+
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/arthurdaquinosilva/harbor/internal/engine"
@@ -12,6 +14,8 @@ var helpGroups = []chrome.Group{
 	{Title: "General", Items: []chrome.Binding{
 		{Keys: "1 – 5", Desc: "Containers · Images · Volumes · Events · Learn"},
 		{Keys: "tab", Desc: "next view"},
+		{Keys: "w", Desc: "why: the Learn page about what is on screen"},
+		{Keys: "P", Desc: "prune: what nothing uses, and what it would free"},
 		{Keys: "space", Desc: "pause or resume readings (or a replay)"},
 		{Keys: "+ -", Desc: "replay faster · slower"},
 		{Keys: "? h", Desc: "toggle this help"},
@@ -23,12 +27,21 @@ var helpGroups = []chrome.Group{
 		{Keys: "l", Desc: "logs"},
 		{Keys: "i", Desc: "inspect (the raw JSON)"},
 		{Keys: "e", Desc: "open a shell inside (docker exec -it)"},
-		{Keys: "/", Desc: "filter by name, image or ID"},
-		{Keys: "s", Desc: "sort by name, CPU, memory"},
-		{Keys: "a", Desc: "show all or only running"},
 		{Keys: "x", Desc: "stop, or start a stopped one"},
 		{Keys: "r", Desc: "restart"},
 		{Keys: "p", Desc: "pause or resume"},
+		{Keys: "K", Desc: "kill (SIGKILL)"},
+		{Keys: "d", Desc: "remove, after showing what goes and what stays"},
+		{Keys: "/", Desc: "filter by name, image or ID"},
+		{Keys: "s", Desc: "sort by name, CPU, memory"},
+		{Keys: "a", Desc: "show all or only running"},
+		{Keys: "c", Desc: "group by compose project, or not"},
+	}},
+	{Title: "On a compose project's line", Items: []chrome.Binding{
+		{Keys: "enter", Desc: "fold or unfold it"},
+		{Keys: "x", Desc: "stop, start, restart or take down the project"},
+		{Keys: "l", Desc: "every container's logs, merged by time"},
+		{Keys: "r d", Desc: "restart · take down"},
 	}},
 	{Title: "Container details", Items: []chrome.Binding{
 		{Keys: "o l i", Desc: "overview · logs · inspect"},
@@ -44,12 +57,20 @@ var helpGroups = []chrome.Group{
 	{Title: "Images", Items: []chrome.Binding{
 		{Keys: "↑↓", Desc: "select an image"},
 		{Keys: "enter →", Desc: "scroll its layers"},
-		{Keys: "esc ←", Desc: "back to the images"},
+		{Keys: "p", Desc: "pull an image, or the selected one again"},
+		{Keys: "d", Desc: "remove, after showing what goes and what stays"},
 	}},
 	{Title: "Volumes and events", Items: []chrome.Binding{
+		{Keys: "d", Desc: "remove the volume, after showing what goes"},
 		{Keys: "r", Desc: "measure volume sizes again"},
 		{Keys: "enter", Desc: "open the event's container"},
 		{Keys: "/", Desc: "filter events"},
+	}},
+	{Title: "What will this do?", Items: []chrome.Binding{
+		{Keys: "enter", Desc: "do it"},
+		{Keys: "y", Desc: "do it, when it deletes data for good"},
+		{Keys: "v", Desc: "delete the container's anonymous volumes too"},
+		{Keys: "esc", Desc: "cancel: nothing has changed"},
 	}},
 }
 
@@ -62,7 +83,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if q := m.question; q != nil {
 		m.question = nil
 		if k == "y" || k == "Y" {
-			return m, q.yes()
+			return m, q.yes(&m)
 		}
 		return m, nil
 	}
@@ -70,6 +91,9 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch msg.Type {
 		case tea.KeyEnter:
 			m.input = nil
+			if in.done != nil {
+				return m, in.done(&m, in.text)
+			}
 		case tea.KeyEsc:
 			in.set(&m, "")
 			m.input = nil
@@ -90,12 +114,23 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.quit()
 		return m, tea.Quit
 	case "?", "h":
-		m.help = !m.help
+		m.help, m.helpOff = !m.help, 0
+		return m, nil
+	case "w":
+		if !m.help && !m.learning && m.snap != nil {
+			m.why()
+		}
 		return m, nil
 	case "esc":
 		switch {
 		case m.help:
 			m.help = false
+		case m.learning:
+			m.learning = false
+		case m.menu != nil:
+			m.menu = nil
+		case m.plan != nil:
+			m.plan = nil
 		case m.detail != nil:
 			m.closeDetail()
 		case m.layersFocus:
@@ -131,10 +166,29 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.help {
+		bw, bh := m.bodySize()
+		rows := widget.CardBody(bh)
+		if d, ok := listMove(k, rows); ok {
+			m.helpOff = max(0, min(m.helpOff+d, len(chrome.HelpLines(helpGroups, helpNote, bw))-rows))
+		}
 		return m, nil
 	}
-	if m.detail != nil {
+	if m.learning || m.tab == tabLearn {
+		var cmd tea.Cmd
+		m.learn, cmd = m.learn.Update(msg)
+		return m, cmd
+	}
+	switch {
+	case m.menu != nil:
+		return m.menuKey(k)
+	case m.plan != nil:
+		return m.planKey(k)
+	case m.detail != nil:
 		return m.detailKey(k)
+	case m.src == nil || m.snap == nil:
+		return m, nil
+	case k == "P" && m.tab != tabEvents:
+		return m, m.openPruneMenu()
 	}
 	switch m.tab {
 	case tabContainers:
@@ -145,10 +199,6 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.volumesKey(k)
 	case tabEvents:
 		return m.eventsKey(k)
-	case tabLearn:
-		var cmd tea.Cmd
-		m.learn, cmd = m.learn.Update(msg)
-		return m, cmd
 	}
 	return m, nil
 }
@@ -185,8 +235,22 @@ func (m Model) containersKey(k string) (tea.Model, tea.Cmd) {
 		m.moveContainer(d)
 		return m, nil
 	}
+	switch k {
+	case "/", "s", "a", "c":
+	default:
+		if p := m.selectedProject(); p != nil {
+			return m.projectKey(p, k)
+		}
+	}
 	c := m.selected()
 	switch k {
+	case "c":
+		m.grouped = !m.grouped
+		m.rebuildRows()
+	case "d":
+		return m, m.openContainerPlan(c)
+	case "K":
+		return m, m.kill(c)
 	case "enter":
 		return m, m.openDetail(c, modeOverview)
 	case "l":
@@ -205,21 +269,11 @@ func (m Model) containersKey(k string) (tea.Model, tea.Cmd) {
 		m.runOnly = !m.runOnly
 		m.rebuildRows()
 	case "x":
-		if c != nil {
-			if c.Running() || c.State == "paused" || c.State == "restarting" {
-				return m, m.act(c, "stop")
-			}
-			return m, m.act(c, "start")
-		}
+		return m, m.toggle(c)
 	case "r":
-		return m, m.act(c, "restart")
+		return m, m.act(c, engine.Restart)
 	case "p":
-		if c != nil && c.State == "paused" {
-			return m, m.act(c, "unpause")
-		}
-		if c != nil && c.Running() {
-			return m, m.act(c, "pause")
-		}
+		return m, m.pauseToggle(c)
 	}
 	return m, nil
 }
@@ -244,6 +298,12 @@ func (m Model) imagesKey(k string) (tea.Model, tea.Cmd) {
 	switch k {
 	case "enter", "right":
 		m.layersFocus = m.selectedImage() != nil
+	case "d":
+		if im := m.selectedImage(); im != nil {
+			return m, m.openImagePlan(*im)
+		}
+	case "p":
+		return m, m.askPull()
 	}
 	return m, nil
 }
@@ -260,8 +320,15 @@ func (m Model) volumesKey(k string) (tea.Model, tea.Cmd) {
 		m.vcur.Move(d, len(m.volumes()), m.volumeRows())
 		return m, nil
 	}
-	if k == "r" && m.src != nil && !m.duBusy {
-		return m, m.loadDisk()
+	switch k {
+	case "r":
+		if !m.duBusy {
+			return m, m.loadDisk()
+		}
+	case "d":
+		if vs := m.volumes(); m.vcur.Pos < len(vs) {
+			return m, m.openVolumePlan(vs[m.vcur.Pos])
+		}
 	}
 	return m, nil
 }
@@ -280,6 +347,8 @@ func (m Model) eventsKey(k string) (tea.Model, tea.Cmd) {
 			e := evs[m.eventCur.Pos]
 			if c := m.snap.Find(e.Actor.ID); c != nil && e.Type == "container" {
 				m.tab, m.selID = tabContainers, c.ID
+				m.folded = maps.Clone(m.folded)
+				delete(m.folded, engine.ProjectOf(c))
 				m.rebuildRows()
 				return m, m.openDetail(c, modeOverview)
 			}
@@ -292,7 +361,17 @@ func (m Model) eventsKey(k string) (tea.Model, tea.Cmd) {
 func (m Model) detailKey(k string) (tea.Model, tea.Cmd) {
 	d := m.detail
 	c := m.snap.Find(d.id)
+	if d.proj != "" { // a project's merged logs: no container to act on
+		switch k {
+		case "o", "l", "i", "e", "x", "r", "p", "d", "K":
+			return m, nil
+		}
+	}
 	switch k {
+	case "d":
+		return m, m.openContainerPlan(c)
+	case "K":
+		return m, m.kill(c)
 	case "o":
 		d.mode = modeOverview
 		return m, nil
@@ -303,21 +382,11 @@ func (m Model) detailKey(k string) (tea.Model, tea.Cmd) {
 	case "e":
 		return m, m.shell(c)
 	case "x":
-		if c != nil {
-			if c.Running() || c.State == "paused" || c.State == "restarting" {
-				return m, m.act(c, "stop")
-			}
-			return m, m.act(c, "start")
-		}
+		return m, m.toggle(c)
 	case "r":
-		return m, m.act(c, "restart")
+		return m, m.act(c, engine.Restart)
 	case "p":
-		if c != nil && c.State == "paused" {
-			return m, m.act(c, "unpause")
-		}
-		if c != nil && c.Running() {
-			return m, m.act(c, "pause")
-		}
+		return m, m.pauseToggle(c)
 	}
 	switch d.mode {
 	case modeLogs:
@@ -363,13 +432,16 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if m.plan != nil || m.menu != nil || m.learning {
+		return m, nil
+	}
 	// Clicking a container's row selects it; clicking it again opens it.
 	if m.tab == tabContainers && m.detail == nil && !m.help && m.snap != nil {
 		first, rows := m.containerTableGeometry()
 		if i := msg.Y - first; i >= 0 && i < rows && m.ccur.Offset+i < len(m.rowIDs) {
 			id := m.rowIDs[m.ccur.Offset+i]
 			if id == m.selID {
-				return m, m.openDetail(m.snap.Find(id), modeOverview)
+				return m.containersKey("enter")
 			}
 			m.ccur.Pos, m.selID = m.ccur.Offset+i, id
 		}

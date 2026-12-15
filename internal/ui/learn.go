@@ -6,6 +6,15 @@ import "github.com/arthurdaquinosilva/tuikit/learn"
 // curious reader can go and look.
 var topics = []learn.Topic{
 	{
+		Title:  happeningTopic,
+		Source: "inspect's State · the sampled rates",
+		Body: []string{
+			"The card above the containers says in a sentence each what needs attention, the worst first: ◆ something is broken, ▲ something is held back or about to break. When nothing does, it says what is running and how much it uses.",
+			"◆ A container that keeps crashing (two restarts or more, and waiting for the next or started less than 2 minutes ago), is unhealthy, is dead, or uses 97% of its memory limit; all containers together using 85% of the machine's memory. ▲ A run that failed in the last half hour, not counting containers stopped or killed on purpose; memory at 90% of its limit; CPU throttled in a quarter of periods; 85% of the machine's CPUs in use.",
+			"Rates jump, so a condition that rests on one must hold in two of the last three readings before harbor says it. w opens the page behind the first sentence, or behind whatever is selected.",
+		},
+	},
+	{
 		Title:  "A container is a process, not a VM",
 		Source: "clone(2) namespaces · cgroups · overlayfs",
 		Body: []string{
@@ -53,6 +62,33 @@ var topics = []learn.Topic{
 		Body: []string{
 			"With --restart on-failure, always or unless-stopped, the daemon starts the container's main process again each time it exits (on-failure: only with a non-zero code). It waits 100 ms before the first restart and doubles the wait each time, up to a minute, so a container that fails immediately does not spin the CPU. Once a run lasts 10 seconds the wait resets.",
 			"RestartCount counts restarts of this container since it was created. The restarting state is the wait between two runs: no process exists then, so it has no CPU or memory to show.",
+		},
+	},
+	{
+		Title:  "Health checks",
+		Source: "State.Health · HEALTHCHECK in the image, or compose's healthcheck",
+		Body: []string{
+			"A running process is not always a working one. A health check is a command the engine runs inside the container every interval (30 seconds by default); exit code 0 means healthy. After three failures in a row (--health-retries) the container is unhealthy, until a check passes again. During its start period, failures do not count and it is starting.",
+			"Docker only reports the result. It does not restart an unhealthy container: restart policies act when the main process exits, and this one is still running. Compose uses health in depends_on (condition: service_healthy) to decide when to start what comes next, and Swarm replaces unhealthy containers.",
+		},
+	},
+	{
+		Title:  "Compose projects",
+		Source: "labels com.docker.compose.project, .service, .depends_on",
+		Body: []string{
+			"The engine knows nothing of compose: docker compose reads the compose file, then asks the engine for ordinary containers, networks and volumes, and labels each with its project and service. harbor groups containers by those labels, so it needs no compose file, and shows projects started from any directory. The project's name is the directory's, unless the file or -p says otherwise.",
+			"depends_on gives the order: a service starts after those it depends on, and stops before them. With condition: service_healthy, compose also waits until the dependency's health check passes. harbor follows the order but does not wait.",
+			"stop keeps the containers, so start brings them back with the files they wrote. down removes them, and the project's networks, but keeps named volumes: up then makes new containers from the compose file as it is now, with the old data mounted. down -v deletes the volumes as well, which harbor does not do for you.",
+		},
+	},
+	{
+		Title:  "Removing things: what goes and what stays",
+		Source: "DELETE /containers, /images, /volumes, /networks · GET /system/df",
+		Body: []string{
+			"Removing a container deletes its writable layer (whatever it wrote outside volumes) and its logs. Its image and named volumes stay. Anonymous volumes stay too unless asked for, with nothing left to use them.",
+			"Removing an image deletes its names, and then each layer no other image has, so it often frees less than its size. The engine refuses while any container was made from it, even a stopped one. An image can be pulled or built again; a volume cannot: it is the only copy of its data. That is why harbor asks for y, not enter, when a volume with data in it would go.",
+			"harbor never forces. It removes exactly what it listed, one thing at a time, instead of asking the engine to prune whatever is unused by then. If something came into use since you looked, the engine refuses that step and nothing is lost.",
+			"Sizes come from the engine's disk usage report. Images that share layers only with each other free more than the sum shown when they go together, so harbor says at least. On a Mac, what is freed is space inside the engine's virtual disk; the disk's file on the Mac may not shrink by itself.",
 		},
 	},
 	{

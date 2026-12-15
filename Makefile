@@ -4,8 +4,9 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 PREFIX  ?= /usr/local
 MANDIR  ?= $(PREFIX)/share/man/man1
 FUZZTIME ?= 30s
+SOAK    ?= 1m
 
-.PHONY: build run check test race fuzz test-linux test-podman podman-fixtures cgroupv1-vm test-cgroupv1 frames live-frames screenshots fixtures fixtures-clean dist install uninstall clean
+.PHONY: build run check test race fuzz test-linux test-podman podman-fixtures sandbox sandbox-podman test-sandboxcrowd soak bench sandbox-cleancgroupv1-vm test-cgroupv1 frames live-frames screenshots fixtures fixtures-clean dist install uninstall clean
 
 build:
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(BINARY) ./cmd/harbor
@@ -80,6 +81,40 @@ test-podman: ## live tests against Podman's Docker-compatible API (make podman-f
 	$(LINUX_RUN) -v harbor-podsock:/run/podman -e DOCKER_HOST=unix:///run/podman/podman.sock golang:1.26-bookworm \
 		sh -c 'HARBOR_LIVE=1 go test ./internal/docker ./internal/ui -run Live -count=1 -v >/tmp/out 2>&1; s=$$?; \
 			grep -E "engine at|cgroup v|^(ok|FAIL|---)|SKIP|cannot|error" /tmp/out; exit $$s'
+
+# The sandbox is a Docker engine of its own inside a container, for the one
+# test that empties an engine. Never point that test at another: it checks.
+sandbox: ## start the sandbox engine and fill it (pulls docker:29-dind)
+	docker run -d --name harbor-sandbox --hostname harbor-sandbox --privileged --label harbor.fixture=1 \
+		-v harbor-sandbox-sock:/run/sandbox docker:29-dind dockerd --host unix:///run/sandbox/docker.sock >/dev/null
+	until docker exec -e DOCKER_HOST=unix:///run/sandbox/docker.sock harbor-sandbox docker info >/dev/null 2>&1; do sleep 1; done
+	docker exec -i -e DOCKER_HOST=unix:///run/sandbox/docker.sock harbor-sandbox sh < scripts/sandbox.sh
+
+sandbox-podman: ## the same with Podman as the engine, instead (pulls quay.io/podman/stable)
+	docker run -d --name harbor-sandbox --hostname harbor-sandbox --privileged --label harbor.fixture=1 \
+		-v harbor-sandbox-sock:/run/sandbox quay.io/podman/stable podman system service --time=0 unix:///run/sandbox/docker.sock >/dev/null
+	sleep 3
+	docker exec -i harbor-sandbox sh < scripts/sandbox-podman.sh
+
+test-sandbox: ## every removal and prune against the sandbox (make sandbox first; it is empty afterwards)
+	go mod download
+	$(LINUX_RUN) -v harbor-sandbox-sock:/run/sandbox -e DOCKER_HOST=unix:///run/sandbox/docker.sock -e HARBOR_SANDBOX=1 \
+		golang:1.26-bookworm go test ./internal/plan -run Sandbox -count=1 -v
+
+crowd: ## start 150 idle containers in the sandbox engine (make sandbox first)
+	docker exec -i -e DOCKER_HOST=unix:///run/sandbox/docker.sock harbor-sandbox sh < scripts/crowd.sh
+
+soak: ## what harbor costs while watching the sandbox engine, for SOAK (default 1m)
+	go mod download
+	$(LINUX_RUN) -v harbor-sandbox-sock:/run/sandbox -e DOCKER_HOST=unix:///run/sandbox/docker.sock -e HARBOR_SOAK=$(SOAK) \
+		golang:1.26-bookworm go test ./internal/ui -run Soak -count=1 -v -timeout 0
+
+bench: ## how long reading and drawing take
+	go test ./internal/ui -run NONE -bench . -benchmem
+
+sandbox-clean: ## remove the sandbox engine and all it holds
+	-docker rm -f -v harbor-sandbox
+	-docker volume rm harbor-sandbox-sock
 
 # test-cgroupv1 runs the live tests against Ubuntu 20.04's Docker (26.1)
 # on a cgroup v1 kernel, in a lima VM that cgroupv1-vm creates.

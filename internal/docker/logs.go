@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -32,6 +33,8 @@ type LogOptions struct {
 	Tail   int  // lines from the end; 0 means all
 	Follow bool // keep the stream open for new lines
 	TTY    bool // the container has a TTY: its stream is raw, not framed
+	// Since leaves out lines up to and including this time.
+	Since time.Time
 }
 
 // LogReader yields a container's log lines.
@@ -57,6 +60,10 @@ func (c *Client) Logs(ctx context.Context, id string, o LogOptions) (*LogReader,
 	}
 	if o.Follow {
 		q.Set("follow", "1")
+	}
+	if !o.Since.IsZero() {
+		t := o.Since.Add(1) // the engine includes the moment itself
+		q.Set("since", fmt.Sprintf("%d.%09d", t.Unix(), t.Nanosecond()))
 	}
 	resp, err := c.do(ctx, c.stream, http.MethodGet, "/containers/"+url.PathEscape(id)+"/logs", q, nil)
 	if err != nil {

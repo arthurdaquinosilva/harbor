@@ -38,15 +38,15 @@ const maxLogLines = 5000
 // detail is the open container's screen.
 type detail struct {
 	id, name string
-	tty      bool
 	mode     detailMode
+	proj     string // the compose project whose merged logs these are, instead of a container
 
-	logs      []docker.LogLine
+	logs      []logEntry
+	sources   []*logSource
 	logCh     chan logItem
 	logGen    int
+	logCtx    context.Context
 	logCancel context.CancelFunc
-	logDone   bool
-	logErr    error
 	follow    bool
 	logOff    int // lines scrolled up from the newest, when not following
 	logFilter string
@@ -57,8 +57,27 @@ type detail struct {
 	inspecting bool
 }
 
+// logSource is one container whose log is shown.
+type logSource struct {
+	id, name string
+	tty      bool
+	ended    bool
+	again    bool      // it started again before its old stream ended
+	last     time.Time // its newest line, to resume after
+	err      error
+}
+
+// logEntry is a line and where it came from.
+type logEntry struct {
+	docker.LogLine
+	from *logSource
+}
+
+// logItem is a line from a source, or with done, the end of its stream.
 type logItem struct {
 	line docker.LogLine
+	from *logSource
+	done bool
 	err  error
 }
 
@@ -70,10 +89,30 @@ func (m *Model) openDetail(c *engine.Container, mode detailMode) tea.Cmd {
 		m.detail.stop()
 	}
 	m.detail = &detail{id: c.ID, name: c.Name(), follow: true}
-	if c.Inspect != nil {
-		m.detail.tty = c.Inspect.Config.Tty
-	}
+	m.detail.sources = []*logSource{newLogSource(c)}
 	return m.setMode(mode)
+}
+
+// openProjectLogs follows the logs of all of a project's containers.
+func (m *Model) openProjectLogs(p *engine.Project) tea.Cmd {
+	if p == nil {
+		return nil
+	}
+	m.closeDetail()
+	m.menu = nil
+	m.detail = &detail{proj: p.Name, name: p.Name, follow: true}
+	for _, c := range p.Containers {
+		m.detail.sources = append(m.detail.sources, newLogSource(c))
+	}
+	return m.setMode(modeLogs)
+}
+
+func newLogSource(c *engine.Container) *logSource {
+	s := &logSource{id: c.ID, name: c.Name()}
+	if c.Inspect != nil {
+		s.tty = c.Inspect.Config.Tty
+	}
+	return s
 }
 
 func (m *Model) closeDetail() {
@@ -114,95 +153,186 @@ func (m *Model) refreshDetailLayout() {
 	}
 }
 
-// startLogs follows the container's log from its last 1000 lines.
+// logTail is how many past lines to start from, shared among the sources.
+const logTail = 1000
+
+// startLogs follows every source's log from its last lines.
 func (m *Model) startLogs() tea.Cmd {
 	d := m.detail
 	d.stop()
 	d.logGen++
-	d.logs, d.logDone, d.logErr = nil, false, nil
-	ctx, cancel := context.WithCancel(m.ctx)
-	d.logCancel = cancel
-	ch := make(chan logItem, 4096)
-	d.logCh = ch
-	src, id, tty := m.src, d.id, d.tty
-	go func() {
-		defer close(ch)
-		st, err := src.Logs(ctx, id, docker.LogOptions{Tail: 1000, Follow: true, TTY: tty})
+	d.logs = nil
+	d.logCtx, d.logCancel = context.WithCancel(m.ctx)
+	d.logCh = make(chan logItem, 4096)
+	for _, s := range d.sources {
+		go followLog(d.logCtx, m.src, s, s.id, docker.LogOptions{Tail: max(100, logTail/len(d.sources)), Follow: true, TTY: s.tty}, d.logCh)
+	}
+	return waitLogs(d.logCtx, d.logCh, d.logGen)
+}
+
+// followLog sends a container's log lines to ch until its stream ends,
+// then says so.
+func followLog(ctx context.Context, src engine.Source, from *logSource, id string, o docker.LogOptions, ch chan<- logItem) {
+	send := func(it logItem) bool {
+		it.from = from
+		select {
+		case ch <- it:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}
+	st, err := src.Logs(ctx, id, o)
+	if err != nil {
+		send(logItem{done: true, err: err})
+		return
+	}
+	defer st.Close()
+	stop := context.AfterFunc(ctx, func() { st.Close() })
+	defer stop()
+	for {
+		l, err := st.Next()
 		if err != nil {
-			ch <- logItem{err: err}
+			if errors.Is(err, io.EOF) {
+				err = nil
+			}
+			send(logItem{done: true, err: err})
 			return
 		}
-		defer st.Close()
-		go func() { <-ctx.Done(); st.Close() }()
-		for {
-			l, err := st.Next()
-			if err != nil {
-				if !errors.Is(err, io.EOF) && ctx.Err() == nil {
-					ch <- logItem{err: err}
-				}
-				return
-			}
-			select {
-			case ch <- logItem{line: l}:
-			case <-ctx.Done():
-				return
-			}
+		if !send(logItem{line: l}) {
+			return
 		}
-	}()
-	return waitLogs(ch, d.logGen)
+	}
 }
 
 // waitLogs waits for the next log lines and takes every line already
 // waiting, so a burst costs one frame, not thousands.
-func waitLogs(ch <-chan logItem, gen int) tea.Cmd {
+func waitLogs(ctx context.Context, ch <-chan logItem, gen int) tea.Cmd {
 	return func() tea.Msg {
-		var lines []docker.LogLine
-		take := func(it logItem, ok bool) (done bool, msg tea.Msg) {
-			if !ok {
-				return true, logMsg{gen: gen, lines: lines, done: true}
-			}
-			if it.err != nil {
-				return true, logMsg{gen: gen, lines: lines, done: true, err: it.err}
-			}
-			lines = append(lines, it.line)
-			return false, nil
+		var items []logItem
+		select {
+		case it := <-ch:
+			items = append(items, it)
+		case <-ctx.Done():
+			return nil
 		}
-		it, ok := <-ch
-		if done, msg := take(it, ok); done {
-			return msg
-		}
-		for len(lines) < maxLogLines {
+		for len(items) < maxLogLines {
 			select {
-			case it, ok := <-ch:
-				if done, msg := take(it, ok); done {
-					return msg
-				}
+			case it := <-ch:
+				items = append(items, it)
 			default:
-				return logMsg{gen: gen, lines: lines}
+				return logMsg{gen: gen, items: items}
 			}
 		}
-		return logMsg{gen: gen, lines: lines}
+		return logMsg{gen: gen, items: items}
 	}
 }
 
-func (d *detail) addLogs(ls []docker.LogLine) {
-	if !d.follow && d.logFilter == "" {
-		d.logOff += len(ls) // keep the same lines in view
+// resume follows a source again from its newest line.
+func (m *Model) resume(s *logSource) {
+	s.ended, s.again, s.err = false, false, nil
+	ctx, src, id, ch := m.detail.logCtx, m.src, s.id, m.detail.logCh
+	o := docker.LogOptions{Tail: logTail, Follow: true, TTY: s.tty, Since: s.last}
+	go func() {
+		// A container new to the project has not been inspected yet, and
+		// its log cannot be read without knowing whether it has a TTY.
+		if j, _, err := src.Inspect(ctx, id); err == nil {
+			o.TTY = j.Config.Tty
+		}
+		followLog(ctx, src, s, id, o, ch)
+	}()
+}
+
+// resumeLogs follows the open log again when its container starts again:
+// the engine ends a log's stream when the container stops. A container new
+// to the project joins its logs.
+func (m *Model) resumeLogs(es []docker.Event) tea.Cmd {
+	d := m.detail
+	if d == nil || d.logCh == nil || m.replay != nil {
+		return nil
 	}
-	d.logs = append(d.logs, ls...)
+	for _, e := range es {
+		if e.Type != "container" || e.Action != "start" {
+			continue
+		}
+		var s *logSource
+		for _, o := range d.sources {
+			if o.id == e.Actor.ID {
+				s = o
+			}
+		}
+		switch {
+		case s != nil && s.ended:
+			m.resume(s)
+		case s != nil:
+			s.again = true
+		case d.proj != "" && e.Actor.Attributes[engine.LabelProject] == d.proj:
+			s = &logSource{id: e.Actor.ID, name: e.Actor.Attributes["name"]}
+			d.sources = append(d.sources, s)
+			m.resume(s)
+		}
+	}
+	return nil // the open waitLogs receives what they say
+}
+
+// logEnded reports whether every source's stream has ended.
+func (d *detail) logEnded() bool {
+	for _, s := range d.sources {
+		if !s.ended {
+			return false
+		}
+	}
+	return true
+}
+
+func (d *detail) logErr() error {
+	for _, s := range d.sources {
+		if s.err != nil {
+			return s.err
+		}
+	}
+	return nil
+}
+
+func (m *Model) addLogs(items []logItem) {
+	d := m.detail
+	n, sorted := 0, true
+	for _, it := range items {
+		if it.done {
+			it.from.ended, it.from.err = true, it.err
+			if it.from.again {
+				m.resume(it.from)
+			}
+			continue
+		}
+		if t := it.line.Time; t.After(it.from.last) {
+			it.from.last = t
+		}
+		if k := len(d.logs); k > 0 && it.line.Time.Before(d.logs[k-1].Time) {
+			sorted = false
+		}
+		d.logs = append(d.logs, logEntry{it.line, it.from})
+		n++
+	}
+	if !sorted && len(d.sources) > 1 { // streams arrive side by side
+		sort.SliceStable(d.logs, func(i, j int) bool { return d.logs[i].Time.Before(d.logs[j].Time) })
+	}
+	if !d.follow && d.logFilter == "" {
+		d.logOff += n // keep the same lines in view
+	}
 	if over := len(d.logs) - maxLogLines; over > 0 {
 		d.logs = d.logs[over:]
 	}
 }
 
-func (d *detail) filtered() []docker.LogLine {
+func (d *detail) filtered() []logEntry {
 	if d.logFilter == "" {
 		return d.logs
 	}
 	f := strings.ToLower(d.logFilter)
-	var out []docker.LogLine
+	var out []logEntry
 	for _, l := range d.logs {
-		if strings.Contains(strings.ToLower(l.Text), f) {
+		if strings.Contains(strings.ToLower(l.Text), f) || (d.proj != "" && strings.Contains(strings.ToLower(l.from.name), f)) {
 			out = append(out, l)
 		}
 	}
@@ -246,13 +376,16 @@ func (m Model) inspectRows() int { return m.logRows() }
 
 func (m Model) viewDetail(w, h int) string {
 	d := m.detail
+	if d.proj != "" {
+		return m.viewLogs(w, h)
+	}
 	c := m.snap.Find(d.id)
 	if c == nil {
 		return widget.Card(d.name, "", []string{"", style.S.Muted.Render("This container no longer exists. Press esc to go back.")}, w, h, true)
 	}
 	switch d.mode {
 	case modeLogs:
-		return m.viewLogs(c, w, h)
+		return m.viewLogs(w, h)
 	case modeInspect:
 		return m.viewInspect(w, h)
 	}
@@ -475,7 +608,8 @@ func (m Model) findingLines(fs []explain.Finding, inner int) []string {
 		for k, l := range format.Wrap(sanitize(f.Title), inner-2) {
 			dot := "  "
 			if k == 0 {
-				dot = style.FG(levelColor(f.Level)).Render("●") + " "
+				mark, c := levelMark(f.Level)
+				dot = style.FG(c).Render(mark) + " "
 			}
 			body = append(body, dot+style.S.Bold.Render(l))
 		}
@@ -503,7 +637,14 @@ func (m Model) happenedCard(c *engine.Container, fs []explain.Finding, w, h int)
 	return widget.Card("What happened", "", body, w, h, false)
 }
 
-func (m Model) viewLogs(c *engine.Container, w, h int) string {
+// sourceColors tell a project's containers apart in their merged logs;
+// red and yellow keep their meaning.
+func sourceColor(i int) styleColor {
+	c := style.C
+	return []styleColor{c.Cyan, c.Purple, c.Green, c.Blue, c.Orange, c.Teal, c.Pink}[i%7]
+}
+
+func (m Model) viewLogs(w, h int) string {
 	d := m.detail
 	inner := widget.CardInner(w)
 	rows := widget.CardBody(h)
@@ -517,6 +658,16 @@ func (m Model) viewLogs(c *engine.Container, w, h int) string {
 	if inner < 60 {
 		timeW = 0
 	}
+	nameW := 0
+	names := map[*logSource]string{}
+	if d.proj != "" {
+		for _, s := range d.sources {
+			nameW = max(nameW, min(16, layout.Width(m.serviceName(s))))
+		}
+		for i, s := range d.sources {
+			names[s] = style.FG(sourceColor(i)).Render(layout.Fit(m.serviceName(s), nameW)) + "  "
+		}
+	}
 	body := make([]string, 0, rows)
 	for _, l := range lines[start:max(start, end)] {
 		gutter := " "
@@ -527,16 +678,16 @@ func (m Model) viewLogs(c *engine.Container, w, h int) string {
 		if timeW > 0 {
 			t = style.S.Faint.Render(l.Time.Local().Format("15:04:05")) + "  "
 		}
-		body = append(body, gutter+" "+t+style.S.Text.Render(sanitize(l.Text)))
+		body = append(body, gutter+" "+t+names[l.from]+style.S.Text.Render(sanitize(l.Text)))
 	}
 	if len(lines) == 0 {
 		msg := "waiting for output…"
 		switch {
-		case d.logErr != nil:
-			msg = "could not read logs: " + d.logErr.Error()
+		case d.logErr() != nil:
+			msg = "could not read logs: " + sanitize(d.logErr().Error())
 		case d.logFilter != "":
 			msg = fmt.Sprintf("no lines contain %q", d.logFilter)
-		case d.logDone:
+		case d.logEnded():
 			msg = "no output"
 		}
 		body = append(body, "", style.S.Muted.Render("  "+msg))
@@ -544,7 +695,7 @@ func (m Model) viewLogs(c *engine.Container, w, h int) string {
 
 	var info []string
 	switch {
-	case d.logDone:
+	case d.logEnded():
 		info = append(info, style.S.Muted.Render("ended"))
 	case d.follow:
 		info = append(info, style.FG(style.C.Green).Render("●")+style.S.Muted.Render(" following"))
@@ -555,8 +706,24 @@ func (m Model) viewLogs(c *engine.Container, w, h int) string {
 	if d.logFilter != "" {
 		info = append(info, style.S.Muted.Render("filter ")+style.FG(style.C.Yellow).Render(d.logFilter))
 	}
-	info = append(info, modeStrip(modeLogs))
-	return widget.Card(c.Name()+" logs", strings.Join(info, sep()), body, w, h, true)
+	if d.proj != "" {
+		info = append(info, style.S.Muted.Render(fmt.Sprintf("%d containers", len(d.sources))))
+	} else {
+		info = append(info, modeStrip(modeLogs))
+	}
+	return widget.Card(sanitize(d.name)+" logs", strings.Join(info, sep()), body, w, h, true)
+}
+
+// serviceName is a container's name in its project's logs, without the
+// project's own name in front: shop-api-1 is api-1.
+func (m Model) serviceName(s *logSource) string {
+	n := sanitize(s.name)
+	for _, sep := range []string{"-", "_"} {
+		if rest, ok := strings.CutPrefix(n, m.detail.proj+sep); ok {
+			return rest
+		}
+	}
+	return n
 }
 
 // sanitize makes text from the engine safe to draw on one line: it drops

@@ -34,46 +34,61 @@ const (
 	ccStatus
 )
 
-func (m Model) containersLayout(w, h int) (tableH, cardsH int) {
-	if h < 22 {
-		return h, 0
+func (m Model) containersLayout(w, h int) (happH, tableH, cardsH int) {
+	if happH = m.happeningH(w, h); happH > 0 {
+		h -= happH + layout.GapY
+	}
+	if h < 21 {
+		return happH, h, 0
 	}
 	need := widget.CardChrome + 1 + max(len(m.rowIDs), 2)
 	tableH = max(min(need, h*3/5), h-layout.GapY-16) // cards stop growing at 16 rows
 	tableH = min(tableH, h-layout.GapY-9)            // and never shrink below 9
-	return tableH, h - tableH - layout.GapY
+	return happH, tableH, h - tableH - layout.GapY
 }
 
 func (m Model) containerRows() int {
 	bw, bh := m.bodySize()
-	tableH, _ := m.containersLayout(bw, bh)
+	_, tableH, _ := m.containersLayout(bw, bh)
 	return widget.TableRows(tableH, 0)
 }
 
 // containerTableGeometry is the screen row of the first table row and how
 // many rows show.
 func (m Model) containerTableGeometry() (first, rows int) {
-	return chrome.Top + 3, m.containerRows() // border, padding, column titles
+	bw, bh := m.bodySize()
+	first = chrome.Top + 3 // border, padding, column titles
+	if happH, _, _ := m.containersLayout(bw, bh); happH > 0 {
+		first += happH + layout.GapY
+	}
+	return first, m.containerRows()
 }
 
 func (m Model) viewContainers(w, h int) string {
-	tableH, cardsH := m.containersLayout(w, h)
-	table := m.containerTable(w, tableH)
-	c := m.selected()
-	if cardsH == 0 {
-		return table
+	happH, tableH, cardsH := m.containersLayout(w, h)
+	var parts []string
+	if happH > 0 {
+		parts = append(parts, m.happeningCard(w, happH))
 	}
-	if c == nil {
-		return layout.Stack(table, widget.Card("Usage", "", []string{"", style.S.Muted.Render("No container selected.")}, w, cardsH, false))
+	parts = append(parts, m.containerTable(w, tableH))
+	if cardsH > 0 {
+		c, p := m.selected(), m.selectedProject()
+		switch {
+		case p != nil:
+			parts = append(parts, m.projectCards(p, w, cardsH))
+		case c == nil:
+			parts = append(parts, widget.Card("Usage", "", []string{"", style.S.Muted.Render("No container selected.")}, w, cardsH, false))
+		case !c.Sampled:
+			parts = append(parts, m.stoppedCard(c, w, cardsH))
+		default:
+			parts = append(parts, m.statCards(c, w, cardsH))
+		}
 	}
-	if !c.Sampled {
-		return layout.Stack(table, m.stoppedCard(c, w, cardsH))
-	}
-	return layout.Stack(table, m.statCards(c, w, cardsH))
+	return layout.Stack(parts...)
 }
 
 func (m Model) containerTable(w, h int) string {
-	rows := m.rows()
+	rows := m.rowList
 	ncpu := m.snap.Info.NCPU
 	cols := []widget.Column{
 		{ID: ccState, Width: 1, Prio: 0},
@@ -98,7 +113,10 @@ func (m Model) containerTable(w, h int) string {
 		}
 	}
 	cell := func(i int, col widget.Column, sel bool) string {
-		c := rows[i]
+		if p := rows[i].proj; p != nil {
+			return m.projectCell(p, col, sel)
+		}
+		c := rows[i].c
 		paint := func(s string, color lipgloss.Color) string {
 			if sel {
 				return s
@@ -109,6 +127,9 @@ func (m Model) containerTable(w, h int) string {
 		case ccState:
 			return paint(stateGlyph(c), stateColor(c.State, exitCode(c)))
 		case ccName:
+			if rows[i].nested {
+				return paint("  "+sanitize(c.Name()), style.C.Text)
+			}
 			return paint(sanitize(c.Name()), style.C.Text)
 		case ccImage:
 			return paint(format.Truncate(shortImage(c.Image), col.Width), style.C.Muted)

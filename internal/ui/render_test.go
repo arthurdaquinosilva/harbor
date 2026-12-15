@@ -27,6 +27,8 @@ func key(k string) tea.KeyMsg {
 		return tea.KeyMsg{Type: tea.KeyEsc}
 	case "end":
 		return tea.KeyMsg{Type: tea.KeyEnd}
+	case "backspace":
+		return tea.KeyMsg{Type: tea.KeyBackspace}
 	case "down":
 		return tea.KeyMsg{Type: tea.KeyDown}
 	}
@@ -118,6 +120,18 @@ var screens = []struct{ name, keys string }{
 	{"logs", "1 l"},
 	{"logs-filter", "1 l / G E T enter"},
 	{"inspect", "1 i"},
+	{"project", "1 home"},
+	{"project-menu", "1 home x"},
+	{"project-logs", "1 home l"},
+	{"take-down", "1 home d"},
+	{"remove", "1 d"},
+	{"remove-anon", "1 down d v"},
+	{"prune-menu", "1 P"},
+	{"prune-leftovers", "1 P l"},
+	{"prune-volumes", "1 P v"},
+	{"why", "1 w"},
+	{"image-in-use", "2 d"},
+	{"pull", "2 p"},
 	{"images", "2"},
 	{"layers", "2 enter down down"},
 	{"volumes", "3"},
@@ -182,9 +196,14 @@ func TestRowClick(t *testing.T) {
 	lines := strings.Split(m.View(), "\n")
 	for i := 0; i < 3; i++ {
 		got, _ := m.Update(tea.MouseMsg{X: 10, Y: first + i, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
-		sel := got.(Model).selected()
-		if sel == nil || !strings.Contains(lines[first+i], sel.Name()) {
-			t.Errorf("row %d: selected %v, but the line drawn there is %q", i, sel, lines[first+i])
+		var name string
+		if p, c := got.(Model).selectedProject(), got.(Model).selected(); p != nil {
+			name = p.Name
+		} else if c != nil {
+			name = c.Name()
+		}
+		if name == "" || !strings.Contains(lines[first+i], name) {
+			t.Errorf("row %d: selected %q, but the line drawn there is %q", i, name, lines[first+i])
 		}
 	}
 }

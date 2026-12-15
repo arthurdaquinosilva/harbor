@@ -101,7 +101,13 @@ func (c *Client) Action(ctx context.Context, id, action string) error {
 	default:
 		return fmt.Errorf("unknown action %q", action)
 	}
-	return c.post(ctx, "/containers/"+url.PathEscape(id)+"/"+action, nil, nil, nil)
+	// Stopping waits for the container's grace period, which may be longer
+	// than any request timeout: only ctx bounds it.
+	resp, err := c.do(ctx, c.stream, http.MethodPost, "/containers/"+url.PathEscape(id)+"/"+action, nil, nil)
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
 }
 
 // Events streams GET /events from since until ctx ends. Events arrive on

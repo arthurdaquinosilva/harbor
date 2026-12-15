@@ -19,8 +19,20 @@ import (
 type Demo struct {
 	now   func() time.Time
 	start time.Time
-	mu    sync.Mutex
-	conts []*demoContainer
+
+	mu     sync.Mutex // guards what follows: Do and Pull change it
+	conts  []*demoContainer
+	images []demoImage
+	vols   []demoVolume
+	nets   []docker.Network
+	cache  int64
+	subs   []chan docker.Event
+}
+
+type demoVolume struct {
+	name   string
+	size   int64
+	labels map[string]string
 }
 
 type demoContainer struct {
@@ -41,6 +53,8 @@ type demoContainer struct {
 	created, finished    time.Duration // before the demo's start
 	health               string
 	logs                 []string
+	project              string
+	dependsOn            string
 }
 
 // NewDemo returns a demo engine whose clock is now (time.Now outside tests).
@@ -48,7 +62,7 @@ func NewDemo(now func() time.Time) *Demo {
 	if now == nil {
 		now = time.Now
 	}
-	d := &Demo{now: now, start: now()}
+	d := &Demo{now: now, start: now(), images: append([]demoImage(nil), demoImages...), cache: 2310 * mb}
 	mib := uint64(1 << 20)
 	d.conts = []*demoContainer{
 		{id: "a1c3", name: "api", image: "shop/api:1.4.2", cmd: "node server.js", state: "running",
@@ -72,8 +86,9 @@ func NewDemo(now func() time.Time) *Demo {
 			rx: 40e3, tx: 22e3, wr: 300e3, policy: "on-failure", created: 3 * time.Hour,
 			logs: []string{"resizing image 4031.jpg", "resizing image 4032.jpg", "batch 812 done in 9.8s", "resizing image 4033.jpg"}},
 		{id: "e2a6", name: "cache", image: "redis:8", cmd: "redis-server", state: "running",
-			ports: []docker.Port{{PrivatePort: 6379, Type: "tcp"}},
-			cpu:   0.06, cpuAmp: 0.04, period: 7, sysFrac: 0.3, mem: 61 * mib,
+			ports:  []docker.Port{{PrivatePort: 6379, Type: "tcp"}},
+			mounts: []docker.MountPoint{{Type: "volume", Name: demoAnon, Source: "/var/lib/docker/volumes/" + demoAnon + "/_data", Destination: "/data", RW: true}},
+			cpu:    0.06, cpuAmp: 0.04, period: 7, sysFrac: 0.3, mem: 61 * mib,
 			rx: 220e3, tx: 310e3, policy: "unless-stopped", created: 5 * time.Hour,
 			logs: []string{"Ready to accept connections tcp", "DB saved on disk", "100 changes in 300 seconds. Saving..."}},
 		{id: "f5b0", name: "importer", image: "shop/importer:0.9", cmd: "python import.py", state: "restarting",
@@ -87,8 +102,37 @@ func NewDemo(now func() time.Time) *Demo {
 			created: 2 * time.Hour, finished: 2*time.Hour - 3*time.Second,
 			logs: []string{"connecting to db:5432", "Traceback (most recent call last):", "  File \"/app/report.py\", line 12, in <module>", "KeyError: 'REPORT_BUCKET'"}},
 	}
+	deps := map[string]string{
+		"api":      "db:service_healthy:false,cache:service_started:false,migrate:service_completed_successfully:false",
+		"web":      "api:service_healthy:false",
+		"worker":   "db:service_healthy:false,cache:service_started:false",
+		"migrate":  "db:service_healthy:false",
+		"importer": "db:service_healthy:false",
+	}
+	for _, c := range d.conts {
+		if c.name != "report" { // run by hand, outside the project
+			c.project, c.dependsOn = "shop", deps[c.name]
+		}
+	}
+	shop := map[string]string{LabelProject: "shop"}
+	d.vols = []demoVolume{
+		{"pgdata", 1374 * mb, shop},
+		{"redis-data", 38 * mb, shop},
+		{"uploads", 612 * mb, shop},
+		{demoAnon, 21 * mb, nil},
+		{"3f9a1c0d2b7e4a51b0c6e8d9f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5", 0, nil},
+	}
+	d.nets = []docker.Network{
+		{ID: "n1", Name: "bridge", Driver: "bridge", Scope: "local"}, {ID: "n2", Name: "host", Driver: "host", Scope: "local"},
+		{ID: "n3", Name: "none", Driver: "null", Scope: "local"},
+		{ID: "n4", Name: "shop_default", Driver: "bridge", Scope: "local", Labels: shop},
+		{ID: "n5", Name: "blog_default", Driver: "bridge", Scope: "local", Labels: map[string]string{LabelProject: "blog"}},
+	}
 	return d
 }
+
+// demoAnon is the anonymous volume redis's image declares.
+const demoAnon = "9c4e17ab30d25f68819c4e17ab30d25f68819c4e17ab30d25f68819c4e17ab30"
 
 func (d *Demo) elapsed() float64 { return d.now().Sub(d.start).Seconds() }
 
@@ -112,6 +156,8 @@ func (d *Demo) find(id string) *demoContainer {
 
 // Info implements Source.
 func (d *Demo) Info(context.Context) (docker.Info, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	run := 0
 	for _, c := range d.conts {
 		if c.state == "running" {
@@ -121,11 +167,10 @@ func (d *Demo) Info(context.Context) (docker.Info, error) {
 	return docker.Info{Name: "demo-vm", ServerVersion: "29.5.2", OperatingSystem: "Ubuntu 24.04 LTS", OSType: "linux",
 		Architecture: "aarch64", KernelVersion: "6.8.0-117-generic", NCPU: 4, MemTotal: 8 << 30, Driver: "overlayfs",
 		CgroupDriver: "systemd", CgroupVersion: "2", DockerRootDir: "/var/lib/docker",
-		Containers: len(d.conts), ContainersRunning: run, ContainersStopped: len(d.conts) - run, Images: len(demoImages)}, nil
+		Containers: len(d.conts), ContainersRunning: run, ContainersStopped: len(d.conts) - run, Images: len(d.images)}, nil
 }
 
 func (d *Demo) summary(c *demoContainer) docker.Container {
-	now := d.now()
 	status := "Up " + humanDur(d.elapsed()+c.created.Seconds())
 	switch c.state {
 	case "exited":
@@ -136,9 +181,13 @@ func (d *Demo) summary(c *demoContainer) docker.Container {
 	if c.health != "" && c.state == "running" {
 		status += " (" + c.health + ")"
 	}
+	labels := map[string]string{}
+	if c.project != "" {
+		labels = map[string]string{LabelProject: c.project, LabelService: c.name, LabelDependsOn: c.dependsOn, LabelDir: "/home/me/" + c.project}
+	}
 	return docker.Container{ID: c.id + strings.Repeat("0", 60), Names: []string{"/" + c.name}, Image: c.image,
-		ImageID: "sha256:" + imageID(c.image), Command: c.cmd, Created: now.Add(-c.created).Unix(), State: c.state,
-		Status: status, Ports: c.ports, Mounts: c.mounts, Labels: map[string]string{"com.docker.compose.project": "shop"}}
+		ImageID: "sha256:" + imageID(c.image), Command: c.cmd, Created: d.start.Add(-c.created).Unix(), State: c.state,
+		Status: status, Ports: c.ports, Mounts: c.mounts, Labels: labels}
 }
 
 // Version implements Source.
@@ -162,6 +211,8 @@ func (d *Demo) Containers(context.Context) ([]docker.Container, error) {
 
 // Stats implements Source.
 func (d *Demo) Stats(_ context.Context, id string) (docker.Stats, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	c := d.find(id)
 	if c == nil {
 		return docker.Stats{}, &docker.APIError{Status: 404, Message: "No such container: " + id}
@@ -216,23 +267,25 @@ func (d *Demo) Stats(_ context.Context, id string) (docker.Stats, error) {
 
 // Inspect implements Source.
 func (d *Demo) Inspect(_ context.Context, id string) (docker.ContainerJSON, []byte, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	c := d.find(id)
 	if c == nil {
 		return docker.ContainerJSON{}, nil, &docker.APIError{Status: 404, Message: "No such container: " + id}
 	}
 	now := d.now()
 	sum := d.summary(c)
-	j := docker.ContainerJSON{ID: sum.ID, Name: "/" + c.name, Created: now.Add(-c.created), Image: sum.ImageID,
+	j := docker.ContainerJSON{ID: sum.ID, Name: "/" + c.name, Created: d.start.Add(-c.created), Image: sum.ImageID,
 		RestartCount: c.restarts, Driver: "overlayfs", Platform: "linux"}
 	args := strings.Fields(c.cmd)
 	j.Path, j.Args = args[0], args[1:]
-	j.State = docker.State{Status: c.state, Running: c.state == "running" || c.state == "restarting", Restarting: c.state == "restarting",
-		OOMKilled: c.oom, ExitCode: c.exit, StartedAt: now.Add(-c.created + time.Second), Pid: 4000 + len(c.name)}
+	j.State = docker.State{Status: c.state, Running: c.state == "running" || c.state == "restarting" || c.state == "paused", Restarting: c.state == "restarting",
+		OOMKilled: c.oom, ExitCode: c.exit, StartedAt: d.start.Add(-c.created + time.Second), Pid: 4000 + len(c.name), Paused: c.state == "paused"}
 	if c.state == "restarting" {
 		j.State.StartedAt, j.State.FinishedAt = now.Add(-9*time.Second), now.Add(-2*time.Second)
 	}
 	if c.state == "exited" {
-		j.State.FinishedAt, j.State.Pid = now.Add(-c.finished), 0
+		j.State.FinishedAt, j.State.Pid = d.start.Add(-c.finished), 0
 	}
 	if c.health != "" {
 		j.State.Health = &docker.Health{Status: c.health}
@@ -240,7 +293,11 @@ func (d *Demo) Inspect(_ context.Context, id string) (docker.ContainerJSON, []by
 	j.HostConfig.Memory = int64(c.memLimit)
 	j.HostConfig.NanoCPUs = int64(c.cpuLimit * 1e9)
 	j.HostConfig.RestartPolicy.Name = c.policy
-	j.HostConfig.NetworkMode = "shop_default"
+	network := "bridge"
+	if c.project != "" {
+		network = c.project + "_default"
+	}
+	j.HostConfig.NetworkMode = network
 	j.HostConfig.LogConfig.Type = "json-file"
 	j.HostConfig.PortBindings = map[string][]docker.PortBinding{}
 	for _, p := range c.ports {
@@ -252,7 +309,7 @@ func (d *Demo) Inspect(_ context.Context, id string) (docker.ContainerJSON, []by
 	j.Config = docker.Config{Hostname: c.id, Image: c.image, Cmd: args, WorkingDir: "/app",
 		Env: []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "NODE_ENV=production"}}
 	j.Mounts = c.mounts
-	j.NetworkSettings.Networks = map[string]docker.EndpointSettings{"shop_default": {IPAddress: fmt.Sprintf("172.18.0.%d", 2+len(c.name)), Gateway: "172.18.0.1", IPPrefixLen: 16, Aliases: []string{c.name}}}
+	j.NetworkSettings.Networks = map[string]docker.EndpointSettings{network: {IPAddress: fmt.Sprintf("172.18.0.%d", 2+len(c.name)), Gateway: "172.18.0.1", IPPrefixLen: 16, Aliases: []string{c.name}}}
 	j.GraphDriver.Name = "overlayfs"
 	raw, _ := json.Marshal(j)
 	return j, raw, nil
@@ -273,7 +330,17 @@ func (d *Demo) Events(ctx context.Context, since time.Time) (<-chan docker.Event
 		}
 		return e
 	}
-	imp := d.find("importer")
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	live := make(chan docker.Event, 64)
+	d.subs = append(d.subs, live)
+	imp := *d.find("importer")
+	looping := func() bool {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		c := d.find("importer")
+		return c != nil && c.state == "restarting"
+	}
 	loop := func(at time.Time) []docker.Event {
 		id := imp.id + strings.Repeat("0", 60)
 		return []docker.Event{
@@ -283,7 +350,7 @@ func (d *Demo) Events(ctx context.Context, since time.Time) (<-chan docker.Event
 		}
 	}
 	var past []docker.Event
-	rep := d.find("report")
+	rep := *d.find("report")
 	past = append(past,
 		ev(now.Add(-2*time.Hour), "container", "start", rep.id+strings.Repeat("0", 60), "report", "image", rep.image),
 		ev(now.Add(-2*time.Hour+3*time.Second), "container", "die", rep.id+strings.Repeat("0", 60), "report", "exitCode", "1", "image", rep.image),
@@ -308,7 +375,16 @@ func (d *Demo) Events(ctx context.Context, since time.Time) (<-chan docker.Event
 			select {
 			case <-ctx.Done():
 				return
+			case e := <-live:
+				select {
+				case out <- e:
+				case <-ctx.Done():
+					return
+				}
 			case <-t.C:
+				if !looping() {
+					continue
+				}
 				for _, e := range loop(d.now()) {
 					select {
 					case out <- e:
@@ -324,6 +400,8 @@ func (d *Demo) Events(ctx context.Context, since time.Time) (<-chan docker.Event
 
 // Logs implements Source.
 func (d *Demo) Logs(ctx context.Context, id string, o docker.LogOptions) (LogStream, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	c := d.find(id)
 	if c == nil {
 		return nil, &docker.APIError{Status: 404, Message: "No such container: " + id}
@@ -347,6 +425,9 @@ func (d *Demo) Logs(ctx context.Context, id string, o docker.LogOptions) (LogStr
 	}
 	if o.Tail > 0 && len(lines) > o.Tail {
 		lines = lines[len(lines)-o.Tail:]
+	}
+	if !o.Since.IsZero() {
+		lines = nil // a start begins a new run, with nothing said yet
 	}
 	return &demoLogs{lines: lines, follow: o.Follow && c.state == "running", ctx: ctx, c: c, d: d}, nil
 }
@@ -380,14 +461,6 @@ func (l *demoLogs) Next() (docker.LogLine, error) {
 
 func (l *demoLogs) Close() error { return nil }
 
-// Action implements Source; the demo only pretends.
-func (d *Demo) Action(_ context.Context, id, action string) error {
-	if d.find(id) == nil {
-		return &docker.APIError{Status: 404, Message: "No such container: " + id}
-	}
-	return nil
-}
-
 // Endpoint implements Source.
 func (d *Demo) Endpoint() string { return "demo" }
 
@@ -405,8 +478,8 @@ func step(size int64, by string) docker.HistoryItem {
 const mb = 1 << 20
 
 var demoImages = []demoImage{
-	{"shop/api:1.4.2", 287 * mb, 5 * time.Hour, []docker.HistoryItem{
-		step(8*mb, "# debian.sh --arch 'arm64' out/ 'bookworm-slim'"),
+	{"shop/api:1.4.2", 376 * mb, 5 * time.Hour, []docker.HistoryItem{
+		step(97*mb, "# debian.sh --arch 'arm64' out/ 'bookworm-slim'"),
 		step(0, "ENV NODE_VERSION=22.12.0"),
 		step(162*mb, "RUN /bin/sh -c set -ex && curl -fsSLO https://nodejs.org/dist/v22.12.0/node-v22.12.0-linux-arm64.tar.xz && tar -xJf node-v22.12.0-linux-arm64.tar.xz -C /usr/local --strip-components=1"),
 		step(0, "CMD [\"node\"]"),
@@ -473,8 +546,8 @@ var demoImages = []demoImage{
 		step(3*1024, "COPY report.py . # buildkit"),
 		step(0, "CMD [\"python\" \"report.py\"]"),
 	}},
-	{"<none>:<none>", 280 * mb, 6 * time.Hour, []docker.HistoryItem{
-		step(8*mb, "# debian.sh --arch 'arm64' out/ 'bookworm-slim'"),
+	{"<none>:<none>", 369 * mb, 6 * time.Hour, []docker.HistoryItem{
+		step(97*mb, "# debian.sh --arch 'arm64' out/ 'bookworm-slim'"),
 		step(272*mb, "RUN npm ci # buildkit"),
 	}},
 }
@@ -487,30 +560,65 @@ func imageID(name string) string {
 	return fmt.Sprintf("%016x%016x%016x%016x", h, h*31, h*17, h*7)
 }
 
+// layerChains names each layer of an image by every step up to it, as a
+// layer's chain ID does: two images share a layer only when all the steps
+// before it are the same too.
+func layerChains(im demoImage) map[string]int64 {
+	out, chain := map[string]int64{}, ""
+	for _, h := range im.history {
+		chain += "\n" + h.CreatedBy
+		if h.Size > 0 {
+			out[chain] = h.Size
+		}
+	}
+	return out
+}
+
 // Images implements Source.
 func (d *Demo) Images(context.Context) ([]docker.Image, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.imageList(), nil
+}
+
+func (d *Demo) imageList() []docker.Image {
+	holders := map[string]int{}
+	for _, im := range d.images {
+		for l := range layerChains(im) {
+			holders[l]++
+		}
+	}
 	now := d.now()
-	out := make([]docker.Image, 0, len(demoImages))
-	for _, im := range demoImages {
-		used := int64(0)
+	out := make([]docker.Image, 0, len(d.images))
+	for _, im := range d.images {
+		used, shared := int64(0), int64(0)
 		for _, c := range d.conts {
 			if c.image == im.name {
 				used++
 			}
 		}
-		img := docker.Image{ID: "sha256:" + imageID(im.name), Created: now.Add(-im.age).Unix(), Size: im.size, Containers: used, SharedSize: -1}
+		for l, size := range layerChains(im) {
+			if holders[l] > 1 {
+				shared += size
+			}
+		}
+		img := docker.Image{ID: "sha256:" + imageID(im.name), Created: now.Add(-im.age).Unix(), Size: im.size, Containers: used, SharedSize: shared}
 		if im.name != "<none>:<none>" {
 			img.RepoTags = []string{im.name}
+			repo, _, _ := strings.Cut(im.name, ":")
+			img.RepoDigests = []string{repo + "@" + img.ID}
 		}
 		out = append(out, img)
 	}
-	return out, nil
+	return out
 }
 
 // History implements Source.
 func (d *Demo) History(_ context.Context, id string) ([]docker.HistoryItem, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	now := d.now()
-	for _, im := range demoImages {
+	for _, im := range d.images {
 		if "sha256:"+imageID(im.name) == id || im.name == id {
 			n := len(im.history)
 			out := make([]docker.HistoryItem, n)
@@ -529,11 +637,19 @@ func (d *Demo) History(_ context.Context, id string) ([]docker.HistoryItem, erro
 }
 
 // DiskUsage implements Source.
-func (d *Demo) DiskUsage(ctx context.Context) (docker.DiskUsage, error) {
+func (d *Demo) DiskUsage(context.Context) (docker.DiskUsage, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	var du docker.DiskUsage
-	du.Images, _ = d.Images(ctx)
-	for _, im := range du.Images {
-		du.LayersSize += im.Size * 7 / 10 // layers are shared between images
+	du.Images = d.imageList()
+	layers := map[string]int64{}
+	for _, im := range d.images {
+		for l, size := range layerChains(im) {
+			layers[l] = size
+		}
+	}
+	for _, size := range layers {
+		du.LayersSize += size
 	}
 	for _, c := range d.conts {
 		du.Containers = append(du.Containers, struct {
@@ -542,29 +658,24 @@ func (d *Demo) DiskUsage(ctx context.Context) (docker.DiskUsage, error) {
 			SizeRw     int64
 			SizeRootFs int64
 			State      string
-		}{ID: c.id, Names: []string{"/" + c.name}, SizeRw: int64(len(c.name)) * 3 * mb, State: c.state})
+		}{ID: c.id + strings.Repeat("0", 60), Names: []string{"/" + c.name}, SizeRw: int64(len(c.name)) * 3 * mb, State: c.state})
 	}
-	vol := func(name string, size, refs int64, labels map[string]string) docker.Volume {
-		v := docker.Volume{Name: name, Driver: "local", Mountpoint: "/var/lib/docker/volumes/" + name + "/_data", Scope: "local",
-			CreatedAt: d.now().Add(-5 * time.Hour).Format(time.RFC3339), Labels: labels}
-		v.UsageData = &struct {
+	for _, v := range d.vols {
+		dv := docker.Volume{Name: v.name, Driver: "local", Mountpoint: "/var/lib/docker/volumes/" + v.name + "/_data", Scope: "local",
+			CreatedAt: d.now().Add(-5 * time.Hour).Format(time.RFC3339), Labels: v.labels}
+		dv.UsageData = &struct {
 			Size     int64
 			RefCount int64
-		}{size, refs}
-		return v
+		}{v.size, int64(len(d.mounting(v.name)))}
+		du.Volumes = append(du.Volumes, dv)
 	}
-	compose := map[string]string{"com.docker.compose.project": "shop"}
-	du.Volumes = []docker.Volume{
-		vol("pgdata", 1374*mb, 1, compose),
-		vol("redis-data", 38*mb, 0, compose),
-		vol("uploads", 612*mb, 0, compose),
-		vol("3f9a1c0d2b7e4a51b0c6e8d9f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5", 0, 0, nil),
+	if d.cache > 0 {
+		du.BuildCache = append(du.BuildCache, struct {
+			Size   int64
+			InUse  bool
+			Shared bool
+		}{Size: d.cache})
 	}
-	du.BuildCache = append(du.BuildCache, struct {
-		Size   int64
-		InUse  bool
-		Shared bool
-	}{Size: 2310 * mb})
 	return du, nil
 }
 

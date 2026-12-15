@@ -673,8 +673,14 @@ func (p *Player) Logs(context.Context, string, docker.LogOptions) (engine.LogStr
 	return nil, ErrReplay
 }
 
-// Action implements engine.Source: a recording cannot be changed.
-func (p *Player) Action(context.Context, string, string) error { return ErrReplay }
+// Networks implements engine.Source; they are not recorded.
+func (p *Player) Networks(context.Context) ([]docker.Network, error) { return nil, ErrReplay }
+
+// Do implements engine.Source: a recording cannot be changed.
+func (p *Player) Do(context.Context, engine.Op) (int64, error) { return 0, ErrReplay }
+
+// Pull implements engine.Source: a recording cannot be changed.
+func (p *Player) Pull(context.Context, string, func(docker.PullProgress)) error { return ErrReplay }
 
 // Endpoint implements engine.Source.
 func (p *Player) Endpoint() string { return "recording " + p.path }

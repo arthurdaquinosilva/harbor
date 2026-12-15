@@ -123,7 +123,7 @@ func TestReplayGivesTheRecordedReadings(t *testing.T) {
 	if _, err := p.Logs(context.Background(), "x", docker.LogOptions{}); !errors.Is(err, ErrReplay) {
 		t.Errorf("logs: %v", err)
 	}
-	if err := p.Action(context.Background(), "x", "stop"); !errors.Is(err, ErrReplay) {
+	if _, err := p.Do(context.Background(), engine.Op{}); !errors.Is(err, ErrReplay) {
 		t.Errorf("action: %v", err)
 	}
 }

@@ -85,7 +85,7 @@ func TestLiveFrames(t *testing.T) {
 		if c.Name() == "web" {
 			l := press(mm, "l")
 			time.Sleep(500 * time.Millisecond)
-			l = run(l, waitLogs(l.(Model).detail.logCh, l.(Model).detail.logGen))
+			l = run(l, waitLogs(l.(Model).detail.logCtx, l.(Model).detail.logCh, l.(Model).detail.logGen))
 			show("logs web", l)
 			stop(l)
 		}

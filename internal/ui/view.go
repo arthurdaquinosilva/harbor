@@ -19,8 +19,8 @@ func (m Model) View() string {
 	case m.w < chrome.MinWidth || m.h < chrome.MinHeight:
 		// chrome.Screen asks for a bigger terminal.
 	case m.help:
-		body = chrome.Help(style.S.Muted.Render("harbor "+m.version), helpGroups, helpNote, bw, bh)
-	case m.tab == tabLearn:
+		body = chrome.HelpScrolled(style.S.Muted.Render("harbor "+m.version), helpGroups, helpNote, bw, bh, m.helpOff)
+	case m.tab == tabLearn || m.learning:
 		body = widget.Card("Learn", style.S.Muted.Render(format.Percent(m.learn.ScrollPercent()*100)),
 			strings.Split(m.learn.View(), "\n"), bw, bh, true)
 	case m.src == nil:
@@ -31,6 +31,10 @@ func (m Model) View() string {
 			msg = "the engine did not answer: " + m.err.Error()
 		}
 		body = chrome.Loading(logo, msg, bw, bh)
+	case m.menu != nil:
+		body = m.viewMenu(bw, bh)
+	case m.plan != nil:
+		body = m.viewPlan(bw, bh)
 	case m.detail != nil:
 		body = m.viewDetail(bw, bh)
 	default:
@@ -54,7 +58,12 @@ var helpNote = []string{
 
 func (m Model) header() chrome.Header {
 	active := int(m.tab)
-	if m.help || m.detail != nil {
+	switch {
+	case m.help:
+		active = -1
+	case m.learning:
+		active = int(tabLearn)
+	case m.detail != nil || m.plan != nil || m.menu != nil:
 		active = -1
 	}
 	var status []string
@@ -109,6 +118,9 @@ func (m Model) footer() string {
 		return chrome.Question(q.msg, m.w)
 	}
 	if in := m.input; in != nil {
+		if in.done != nil {
+			return chrome.Prompt(in.label, style.S.Text.Render(sanitize(in.text))+style.FG(style.C.Accent).Render("▏"), m.w)
+		}
 		field := style.S.Key.Render("/") + " " + style.S.Text.Render(in.text) + style.FG(style.C.Accent).Render("▏")
 		hints := chrome.Hint("enter", "apply") + "    " + chrome.Hint("esc", "clear") + "  "
 		return layout.Spread("  "+field, hints, m.w)
@@ -116,9 +128,17 @@ func (m Model) footer() string {
 	var hints []string
 	switch {
 	case m.help:
-		hints = []string{chrome.Hint("esc", "close")}
+		hints = []string{chrome.Hint("↑↓", "scroll"), chrome.Hint("esc", "close")}
+	case m.learning:
+		hints = []string{chrome.Hint("esc", "back"), chrome.Hint("↑↓", "scroll"), chrome.Hint("?", "all keys"), chrome.Hint("q", "quit")}
 	case m.src == nil || m.snap == nil:
 		hints = []string{chrome.Hint("tab", "next view"), chrome.Hint("?", "all keys"), chrome.Hint("q", "quit")}
+	case m.menu != nil:
+		hints = []string{chrome.Hint("↑↓", "select"), chrome.Hint("enter", "see what it would do"), chrome.Hint("esc", "cancel"), chrome.Hint("q", "quit")}
+	case m.plan != nil:
+		hints = m.planHints()
+	case m.detail != nil && m.detail.proj != "":
+		hints = []string{chrome.Hint("↑↓", "scroll"), chrome.Hint("f", "follow"), chrome.Hint("/", "filter"), chrome.Hint("esc", "back"), chrome.Hint("q", "quit")}
 	case m.detail != nil:
 		switch m.detail.mode {
 		case modeLogs:
@@ -129,22 +149,26 @@ func (m Model) footer() string {
 				chrome.Hint("esc", "back"), chrome.Hint("q", "quit")}
 		default:
 			hints = []string{chrome.Hint("l", "logs"), chrome.Hint("i", "inspect"), chrome.Hint("e", "shell"),
-				chrome.Hint("x", "stop/start"), chrome.Hint("r", "restart"), chrome.Hint("esc", "back"), chrome.Hint("q", "quit")}
+				chrome.Hint("x", "stop/start"), chrome.Hint("d", "remove"), chrome.Hint("esc", "back"), chrome.Hint("q", "quit")}
 		}
 	default:
 		switch m.tab {
 		case tabContainers:
 			hints = []string{chrome.Hint("↑↓", "select"), chrome.Hint("enter", "details"), chrome.Hint("l", "logs"),
-				chrome.Hint("e", "shell"), chrome.Hint("/", "filter"), chrome.Hint("?", "all keys"), chrome.Hint("q", "quit")}
+				chrome.Hint("e", "shell"), chrome.Hint("d", "remove"), chrome.Hint("?", "all keys"), chrome.Hint("q", "quit")}
+			if m.selectedProject() != nil {
+				hints = []string{chrome.Hint("enter", "fold"), chrome.Hint("l", "logs"), chrome.Hint("x", "stop, start…"),
+					chrome.Hint("d", "take down"), chrome.Hint("?", "all keys"), chrome.Hint("q", "quit")}
+			}
 		case tabImages:
 			if m.layersFocus {
 				hints = []string{chrome.Hint("↑↓", "scroll layers"), chrome.Hint("esc", "images"), chrome.Hint("?", "all keys"), chrome.Hint("q", "quit")}
 			} else {
-				hints = []string{chrome.Hint("↑↓", "select"), chrome.Hint("enter", "layers"), chrome.Hint("tab", "next view"),
+				hints = []string{chrome.Hint("↑↓", "select"), chrome.Hint("enter", "layers"), chrome.Hint("p", "pull"), chrome.Hint("d", "remove"), chrome.Hint("P", "prune"),
 					chrome.Hint("?", "all keys"), chrome.Hint("q", "quit")}
 			}
 		case tabVolumes:
-			hints = []string{chrome.Hint("↑↓", "select"), chrome.Hint("r", "measure again"), chrome.Hint("tab", "next view"),
+			hints = []string{chrome.Hint("↑↓", "select"), chrome.Hint("d", "remove"), chrome.Hint("P", "prune"), chrome.Hint("r", "measure again"),
 				chrome.Hint("?", "all keys"), chrome.Hint("q", "quit")}
 		case tabEvents:
 			hints = []string{chrome.Hint("↑↓", "select"), chrome.Hint("enter", "container"), chrome.Hint("/", "filter"),
@@ -161,6 +185,10 @@ func (m Model) footer() string {
 			c = style.C.Red
 		}
 		right = style.FG(c).Render(m.status)
+	case m.job != nil:
+		right = style.FG(style.C.Accent).Render(m.job.text())
+	case m.pull != nil:
+		right = style.FG(style.C.Accent).Render(m.pull.text())
 	case m.tab == tabContainers && m.detail == nil && m.filter != "":
 		right = style.S.Muted.Render("filter ") + style.FG(style.C.Yellow).Render(m.filter)
 	case m.tab == tabEvents && m.detail == nil && m.eventsFilt != "":
