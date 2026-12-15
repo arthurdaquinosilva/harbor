@@ -147,9 +147,10 @@ func TestCandidatesFollowDockerContext(t *testing.T) {
 		t.Errorf("candidates = %+v", c[:2])
 	}
 	t.Setenv("DOCKER_HOST", "tcp://1.2.3.4:2375")
-	if c2 := Candidates(""); len(c2) != len(c) {
-		t.Errorf("tcp DOCKER_HOST should be skipped: %+v", c2)
+	if c2 := Candidates(""); len(c2) != 1 || c2[0].Socket != "tcp://1.2.3.4:2375" {
+		t.Errorf("a tcp DOCKER_HOST should stand alone, for harbor to say it cannot use it: %+v", c2)
 	}
+
 }
 
 // TestLive talks to a real engine when HARBOR_LIVE is set.

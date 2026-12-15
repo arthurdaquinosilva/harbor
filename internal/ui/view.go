@@ -225,7 +225,7 @@ func (m Model) viewDisconnected(w, h int) string {
 		style.S.Big.Render("No Docker engine answered"),
 		"",
 	}
-	for _, l := range format.Wrap("harbor talks to the Docker Engine API on a Unix socket. It tried these, in the order the docker command itself would:", inner) {
+	for _, l := range format.Wrap("harbor talks to the Docker Engine API on a Unix socket, here or over SSH. It tried these, in the order the docker command itself would:", inner) {
 		body = append(body, style.S.Subtle.Render(l))
 	}
 	body = append(body, "")
@@ -238,7 +238,7 @@ func (m Model) viewDisconnected(w, h int) string {
 			style.S.Muted.Render("  "+a.Origin+": "+why))
 	}
 	body = append(body, "")
-	for _, l := range format.Wrap("Start your engine (colima start, Docker Desktop, OrbStack, podman machine start), or point harbor at one with --host unix:///path/to/docker.sock or DOCKER_HOST. `harbor doctor` explains each step. harbor keeps trying every few seconds.", inner) {
+	for _, l := range format.Wrap("Start your engine (colima start, Docker Desktop, OrbStack, podman machine start), or point harbor at one with --host unix:///path/to/docker.sock, --host ssh://user@host or DOCKER_HOST. `harbor doctor` explains each step. harbor keeps trying every few seconds.", inner) {
 		body = append(body, style.S.Muted.Render(l))
 	}
 	return widget.Card("Not connected", "", body, w, h, true)

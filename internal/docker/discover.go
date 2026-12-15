@@ -20,27 +20,33 @@ type Candidate struct {
 // what the docker command itself would use (DOCKER_HOST, then the current
 // docker context), then the default paths of the common engines. The same
 // socket is listed once, under its first origin.
+//
+// An address the user chose that names another machine ends the list. A
+// local engine in its place would be the wrong one to change.
 func Candidates(host string) []Candidate {
 	home, _ := os.UserHomeDir()
 	var out []Candidate
 	seen := map[string]bool{}
-	add := func(origin, h string) {
+	add := func(origin, h string) (local bool) {
 		p, ok := socketPath(h)
-		if !ok || seen[p] {
-			return
+		if !ok {
+			p = h // Dial says what is wrong with it
 		}
-		seen[p] = true
-		out = append(out, Candidate{Socket: p, Origin: origin})
+		if !seen[p] {
+			seen[p] = true
+			out = append(out, Candidate{Socket: p, Origin: origin})
+		}
+		return ok
 	}
 	if host != "" {
 		add("--host", host)
 		return out
 	}
-	if h := os.Getenv("DOCKER_HOST"); h != "" {
-		add("DOCKER_HOST", h)
+	if h := os.Getenv("DOCKER_HOST"); h != "" && !add("DOCKER_HOST", h) {
+		return out
 	}
-	if name, h := currentContext(home); h != "" {
-		add("docker context "+name, h)
+	if name, h := currentContext(home); h != "" && !add("docker context "+name, h) {
+		return out
 	}
 	add("default", "/var/run/docker.sock")
 	if home != "" {
@@ -59,8 +65,8 @@ func Candidates(host string) []Candidate {
 	return out
 }
 
-// socketPath turns "unix:///path" or "/path" into a path. Other schemes
-// (tcp://, ssh://) are not supported: harbor speaks to local sockets only.
+// socketPath turns "unix:///path" or "/path" into a path; ok is false for
+// any other address.
 func socketPath(h string) (string, bool) {
 	if p, ok := strings.CutPrefix(h, "unix://"); ok {
 		return p, p != ""

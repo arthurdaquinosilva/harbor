@@ -18,6 +18,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/arthurdaquinosilva/harbor/internal/docker"
 	"github.com/arthurdaquinosilva/harbor/internal/engine"
 	"github.com/arthurdaquinosilva/harbor/internal/record"
 	"github.com/arthurdaquinosilva/harbor/internal/ui"
@@ -225,12 +226,21 @@ func run(args []string, stdout, stderr io.Writer) int {
 		defer w.Close()
 		rec = w
 	}
+	var connected atomic.Pointer[engine.Live]
+	defer func() { // an ssh of ours must not outlive harbor
+		if l := connected.Load(); l != nil {
+			l.Close()
+		}
+	}()
 	connect := func(ctx context.Context) (engine.Source, []engine.Attempt) {
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, engine.ConnectTimeout(c.host))
 		defer cancel()
 		live, tries := engine.Connect(ctx, c.host)
 		if live == nil {
 			return nil, tries
+		}
+		if old := connected.Swap(live); old != nil {
+			old.Close()
 		}
 		if logger != nil {
 			logger.Printf("engine at %s (%s), API %s", live.Socket(), live.Origin, live.APIVersion())
@@ -258,6 +268,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case c.demo:
 		opts.Source = engine.NewDemo(nil)
 	default:
+		for _, e := range docker.Candidates(c.host) {
+			if docker.IsRemote(e.Socket) {
+				fmt.Fprintf(stderr, "harbor: connecting to %s\n", e.Socket)
+			}
+		}
 		src, tries := connect(context.Background())
 		opts.Attempts, opts.Connect = tries, connect
 		if src != nil {

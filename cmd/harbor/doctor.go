@@ -7,9 +7,11 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/arthurdaquinosilva/harbor/internal/docker"
+	"github.com/arthurdaquinosilva/harbor/internal/engine"
 	"github.com/arthurdaquinosilva/tuikit/format"
 )
 
@@ -18,7 +20,7 @@ import (
 func doctor(host string, w io.Writer) int {
 	fmt.Fprintln(w, "harbor doctor: looking for a Docker engine, as the docker command would")
 	fmt.Fprintln(w)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second+engine.ConnectTimeout(host))
 	defer cancel()
 	if h := os.Getenv("DOCKER_HOST"); h != "" && host == "" {
 		fmt.Fprintf(w, "  DOCKER_HOST is %s\n", h)
@@ -26,6 +28,16 @@ func doctor(host string, w io.Writer) int {
 	var client *docker.Client
 	for _, c := range docker.Candidates(host) {
 		fmt.Fprintf(w, "  %-58s %s\n", c.Socket, "("+c.Origin+")")
+		if !strings.HasPrefix(c.Socket, "/") { // another machine's, or not an address
+			cl, err := docker.Dial(ctx, c.Socket)
+			if err != nil {
+				fmt.Fprintln(w, "      ✗", err)
+				continue
+			}
+			fmt.Fprintf(w, "      ✓ answers GET /_ping through ssh; speaking API v%s\n", cl.APIVersion())
+			client = cl
+			break
+		}
 		fi, err := os.Stat(c.Socket)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
@@ -54,9 +66,10 @@ func doctor(host string, w io.Writer) int {
 	}
 	fmt.Fprintln(w)
 	if client == nil {
-		fmt.Fprintln(w, "No engine answered. Start one, or point harbor at it with --host unix:///path/to/docker.sock.")
+		fmt.Fprintln(w, "No engine answered. Start one, or point harbor at it with --host unix:///path/to/docker.sock or --host ssh://user@host.")
 		return 1
 	}
+	defer client.Close()
 	info, err := client.Info(ctx)
 	if err != nil {
 		fmt.Fprintln(w, "GET /info failed:", err)

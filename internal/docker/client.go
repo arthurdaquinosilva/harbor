@@ -1,5 +1,5 @@
 // Package docker is a small client for the Docker Engine API, spoken over
-// the daemon's Unix socket.
+// the daemon's Unix socket, or over SSH to another machine's.
 //
 // The docker command is itself only such a client: `docker ps` is
 // GET /containers/json, `docker stats` is GET /containers/{id}/stats. harbor
@@ -28,6 +28,8 @@ type Client struct {
 	version string // API version negotiated with the daemon, e.g. "1.54"
 	http    *http.Client
 	stream  *http.Client // no timeout: for logs and events
+	dial    func(ctx context.Context) (net.Conn, error)
+	tunnel  *tunnel // nil for a local socket
 
 	// Trace, when set, is called after every request (for --debug).
 	Trace func(method, path string, status int, d time.Duration, err error)
@@ -55,32 +57,59 @@ func IsNotFound(err error) bool {
 	return errors.As(err, &e) && e.Status == http.StatusNotFound
 }
 
-// Dial opens a client for the engine on socket and negotiates the API
+// Dial opens a client for the engine at address, a socket's path or
+// ssh://user@host, and negotiates the API
 // version with GET /_ping, which every engine answers without a version
 // prefix.
-func Dial(ctx context.Context, socket string) (*Client, error) {
-	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
-		var d net.Dialer
-		return d.DialContext(ctx, "unix", socket)
+func Dial(ctx context.Context, address string) (*Client, error) {
+	c := &Client{socket: address}
+	switch {
+	case IsRemote(address):
+		r, err := parseSSH(address)
+		if err != nil {
+			return nil, err
+		}
+		c.tunnel = &tunnel{to: r}
+		c.dial = c.tunnel.dial
+	case strings.HasPrefix(address, "/"):
+		c.dial = func(ctx context.Context) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", address)
+		}
+	default:
+		return nil, errors.New("harbor speaks to a Unix socket (unix:///path) or over SSH (ssh://user@host), not to this")
 	}
+	if err := c.ping(ctx); err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) { // Get "http://docker/_ping": says nothing to a person
+			err = ue.Err
+		}
+		if c.tunnel != nil {
+			err = c.tunnel.why(err)
+		}
+		c.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+func (c *Client) ping(ctx context.Context) error {
+	dial := func(ctx context.Context, _, _ string) (net.Conn, error) { return c.dial(ctx) }
 	tr := &http.Transport{DialContext: dial, MaxIdleConns: 16, MaxIdleConnsPerHost: 16, IdleConnTimeout: 30 * time.Second}
-	c := &Client{
-		socket: socket,
-		http:   &http.Client{Transport: tr, Timeout: 15 * time.Second},
-		stream: &http.Client{Transport: &http.Transport{DialContext: dial}},
-	}
+	c.http = &http.Client{Transport: tr, Timeout: 15 * time.Second}
+	c.stream = &http.Client{Transport: &http.Transport{DialContext: dial}}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker/_ping", nil)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("ping: HTTP %d", resp.StatusCode)
+		return fmt.Errorf("ping: HTTP %d", resp.StatusCode)
 	}
 	c.version = negotiate(resp.Header.Get("Api-Version"))
-	return c, nil
+	return nil
 }
 
 // negotiate picks the API version to use: the daemon's, capped at ours.
@@ -102,7 +131,8 @@ func versionLess(a, b string) bool {
 	return a1 < b1 || (a1 == b1 && a2 < b2)
 }
 
-// Socket is the path of the Unix socket this client talks to.
+// Socket is the address this client talks to: a Unix socket's path, or
+// ssh://user@host.
 func (c *Client) Socket() string { return c.socket }
 
 // APIVersion is the negotiated API version.
@@ -196,8 +226,11 @@ func (c *Client) post(ctx context.Context, path string, q url.Values, body, out 
 	return err
 }
 
-// Close releases idle connections.
+// Close releases idle connections, and ends the ssh of a remote engine.
 func (c *Client) Close() {
+	if c.tunnel != nil {
+		defer c.tunnel.close()
+	}
 	c.http.CloseIdleConnections()
 	c.stream.CloseIdleConnections()
 }

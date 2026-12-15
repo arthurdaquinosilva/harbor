@@ -64,8 +64,7 @@ func (c *Client) InspectExec(ctx context.Context, id string) (ExecInspect, error
 // connection once the daemon answers 101 Switching Protocols (or 200, as
 // older daemons do).
 func (c *Client) hijack(ctx context.Context, path string, body any) (io.ReadWriteCloser, error) {
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "unix", c.socket)
+	conn, err := c.dial(ctx)
 	if err != nil {
 		return nil, err
 	}

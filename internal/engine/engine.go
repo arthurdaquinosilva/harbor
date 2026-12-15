@@ -78,6 +78,17 @@ func (l *Live) Logs(ctx context.Context, id string, o docker.LogOptions) (LogStr
 // Endpoint implements Source.
 func (l *Live) Endpoint() string { return l.Socket() }
 
+// ConnectTimeout is how long finding an engine may take. Logging in over
+// SSH takes longer than opening a socket.
+func ConnectTimeout(host string) time.Duration {
+	for _, c := range docker.Candidates(host) {
+		if docker.IsRemote(c.Socket) {
+			return 20 * time.Second
+		}
+	}
+	return 5 * time.Second
+}
+
 // Connect finds an engine: the first candidate socket that answers a ping.
 // It returns every attempt's error when none does, for the caller to show.
 func Connect(ctx context.Context, host string) (*Live, []Attempt) {

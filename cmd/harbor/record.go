@@ -26,7 +26,7 @@ func runRecord(c config, stderr io.Writer) int {
 		ctx, cancel = context.WithTimeout(ctx, c.duration)
 		defer cancel()
 	}
-	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	cctx, cancel := context.WithTimeout(ctx, engine.ConnectTimeout(c.host))
 	live, tries := engine.Connect(cctx, c.host)
 	cancel()
 	if live == nil {
@@ -37,6 +37,7 @@ func runRecord(c config, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "harbor doctor explains each step")
 		return 1
 	}
+	defer live.Close()
 	if c.debug != "" {
 		f, err := os.OpenFile(c.debug, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 		if err != nil {
