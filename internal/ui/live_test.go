@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -90,7 +91,10 @@ func TestLiveFrames(t *testing.T) {
 			patience = 300 * time.Millisecond
 			show("inside "+c.Name(), in)
 			got := in.(Model).detail.inside
-			if c.State == "running" && (got.top == nil || len(got.top.List) == 0) {
+			var api *docker.APIError
+			if errors.As(got.topErr, &api) && api.Status == 409 && c.Inspect != nil && c.Inspect.RestartCount > 0 {
+				t.Logf("%s crashed since the reading, as it does in a loop: %v", c.Name(), got.topErr)
+			} else if c.State == "running" && (got.top == nil || len(got.top.List) == 0) {
 				t.Errorf("%s: no processes: %v", c.Name(), got.topErr)
 			}
 			if !got.filesIn || got.filesErr != nil || got.insp == nil || got.imageEnv == nil {
