@@ -17,6 +17,8 @@ var helpGroups = []chrome.Group{
 		{Keys: "w", Desc: "why: the Learn page about what is on screen"},
 		{Keys: "P", Desc: "prune: what nothing uses, and what it would free"},
 		{Keys: "space", Desc: "pause or resume readings (or a replay)"},
+		{Keys: "[ ]", Desc: "rewind: one reading back · forward (esc: live)"},
+		{Keys: "{ }", Desc: "rewind: the moment before · after something happened"},
 		{Keys: "+ -", Desc: "replay faster · slower"},
 		{Keys: "? h", Desc: "toggle this help"},
 		{Keys: "q ctrl+c", Desc: "quit"},
@@ -131,6 +133,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.menu = nil
 		case m.plan != nil:
 			m.plan = nil
+		case m.rewound():
+			m.goLive()
 		case m.detail != nil:
 			m.closeDetail()
 		case m.layersFocus:
@@ -183,10 +187,22 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.menuKey(k)
 	case m.plan != nil:
 		return m.planKey(k)
-	case m.detail != nil:
-		return m.detailKey(k)
 	case m.src == nil || m.snap == nil:
 		return m, nil
+	case k == "[":
+		m.step(-1)
+		return m, nil
+	case k == "]":
+		m.step(1)
+		return m, nil
+	case k == "{":
+		m.jump(-1)
+		return m, nil
+	case k == "}":
+		m.jump(1)
+		return m, nil
+	case m.detail != nil:
+		return m.detailKey(k)
 	case k == "P" && m.tab != tabEvents:
 		return m, m.openPruneMenu()
 	}
@@ -392,6 +408,9 @@ func (m Model) detailKey(k string) (tea.Model, tea.Cmd) {
 	case modeLogs:
 		rows := m.logRows()
 		if mv, ok := listMove(k, rows); ok {
+			if lines := d.filtered(); d.follow && m.rewound() {
+				d.logOff = len(lines) - m.logEnd(lines) // scroll from what is shown
+			}
 			d.scrollLogs(-mv, rows)
 			return m, nil
 		}
@@ -423,6 +442,10 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		return m.handleKey(tea.KeyMsg{Type: tea.KeyUp})
 	case msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonWheelDown:
 		return m.handleKey(tea.KeyMsg{Type: tea.KeyDown})
+	case m.rewound() && m.timelineShown() && msg.Y == m.h-1 && msg.Button == tea.MouseButtonLeft &&
+		(msg.Action == tea.MouseActionPress || msg.Action == tea.MouseActionMotion):
+		m.timelineClick(msg.X)
+		return m, nil
 	case msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft:
 		return m, nil
 	}
@@ -454,8 +477,11 @@ func (m *Model) shell(c *engine.Container) tea.Cmd {
 	if c == nil {
 		return nil
 	}
-	live, ok := m.src.(*engine.Live)
+	live, ok := engine.LiveOf(m.src)
 	switch {
+	case m.rewound():
+		m.setStatus("this is the past: press esc to return to live first", true)
+		return nil
 	case !ok:
 		m.setStatus("a shell needs a live engine, not the demo or a recording", true)
 		return nil

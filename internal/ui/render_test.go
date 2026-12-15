@@ -80,7 +80,7 @@ func demoModel(w, h int) Model {
 	now := t0
 	clock := func() time.Time { return now }
 	demo := engine.NewDemo(clock)
-	m := New(Options{Version: "test", Source: demo, Now: clock})
+	m := New(Options{Version: "test", Source: demo, Now: clock, Rewind: 30 * time.Minute})
 	mm, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	m = mm.(Model)
 	ctx := context.Background()
@@ -120,6 +120,9 @@ var screens = []struct{ name, keys string }{
 	{"logs", "1 l"},
 	{"logs-filter", "1 l / G E T enter"},
 	{"inspect", "1 i"},
+	{"rewind", "1 [ [ ["},
+	{"rewind-logs", "1 l [ [ [ [ [ ["},
+	{"rewind-events", "4 [ [ ["},
 	{"project", "1 home"},
 	{"project-menu", "1 home x"},
 	{"project-logs", "1 home l"},

@@ -44,6 +44,9 @@ func (m *Model) mayChange() bool {
 		return false
 	case m.src == nil || m.snap == nil:
 		return false
+	case m.rewound():
+		m.setStatus("this is the past: press esc to return to live first", true)
+		return false
 	case m.job != nil:
 		m.setStatus("still working: "+m.job.title, true)
 		return false

@@ -61,6 +61,18 @@ Record what the engine answers to
 while you watch; see
 .BR "harbor record" .
 .TP
+.BI \-\-rewind " duration"
+Keep this much of the recent past in memory, to step back through with
+.B [
+and
+.BR ] ,
+or from one thing that happened to another with
+.B {
+and
+.BR } .
+The default is 30m; 0 turns it off.
+At most 3600 readings are kept, and fewer with hundreds of containers.
+.TP
 .BI \-\-debug " file"
 Append every API request, with its status and duration, to
 .IR file .
@@ -103,7 +115,9 @@ and
 change the speed.
 Flags:
 .BI \-\-speed " factor"
-(recorded seconds per second, at most 64) and
+(recorded seconds per second, at most 64),
+.B \-\-rewind
+and
 .BR \-\-theme .
 .SH ENVIRONMENT
 .TP

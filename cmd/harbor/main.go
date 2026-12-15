@@ -51,7 +51,13 @@ type config struct {
 	duration time.Duration // harbor record: stop after this long
 	replay   string        // harbor replay's FILE
 	speed    float64       // harbor replay --speed
+	rewind   time.Duration // how much of the past [ and ] reach
 }
+
+const (
+	defaultRewind = 30 * time.Minute
+	rewindUsage   = "keep this much of the recent past, for [ and ] (`duration`; 0 = off)"
+)
 
 // errUsage is a mistake on the command line, already reported.
 var errUsage = errors.New("usage")
@@ -88,6 +94,7 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 	fs.StringVar(&c.debug, "debug", "", "log every API request to `file`")
 	fs.StringVar(&c.theme, "theme", "", "colour `theme`: "+strings.Join(style.Names(), ", ")+" (default dark; mono under NO_COLOR)")
 	fs.BoolVar(&c.version, "version", false, "print the version and exit")
+	fs.DurationVar(&c.rewind, "rewind", defaultRewind, rewindUsage)
 	fs.StringVar(&c.record, "record", "", "record what the engine answers to `file` while you watch")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -101,6 +108,10 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 	}
 	if c.interval < 250*time.Millisecond {
 		fmt.Fprintln(stderr, "harbor: --interval must be at least 250ms")
+		return c, errUsage
+	}
+	if c.rewind < 0 {
+		fmt.Fprintln(stderr, "harbor: --rewind must not be negative")
 		return c, errUsage
 	}
 	if c.demo && c.record != "" {
@@ -132,6 +143,7 @@ func parseRecording(args []string, stderr io.Writer) (config, error) {
 		}
 		fs.Float64Var(&c.speed, "speed", 1, "recorded seconds per second")
 		fs.StringVar(&c.theme, "theme", "", "colour `theme`: "+strings.Join(style.Names(), ", "))
+		fs.DurationVar(&c.rewind, "rewind", defaultRewind, rewindUsage)
 	}
 	if err := fs.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -146,6 +158,9 @@ func parseRecording(args []string, stderr io.Writer) (config, error) {
 	switch {
 	case name == "record" && c.interval < 250*time.Millisecond:
 		fmt.Fprintln(stderr, "harbor: --interval must be at least 250ms")
+		return c, errUsage
+	case name == "replay" && c.rewind < 0:
+		fmt.Fprintln(stderr, "harbor: --rewind must not be negative")
 		return c, errUsage
 	case name == "replay" && (c.speed <= 0 || c.speed > 64):
 		fmt.Fprintln(stderr, "harbor: --speed must be above 0 and at most 64")
@@ -198,7 +213,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// runCtx lasts as long as harbor runs: connect's own ctx ends with it.
 	runCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	opts := ui.Options{Version: version, Interval: c.interval}
+	opts := ui.Options{Version: version, Interval: c.interval, Rewind: c.rewind}
 	var rec *record.Writer
 	var current atomic.Pointer[record.Recorder] // the engine being recorded
 	if c.record != "" {

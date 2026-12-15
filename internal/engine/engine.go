@@ -51,6 +51,16 @@ type Live struct {
 	Origin string // why harbor chose this socket: "docker context colima"
 }
 
+// LiveOf is the real engine behind src, also when src wraps it to record
+// its answers.
+func LiveOf(src Source) (*Live, bool) {
+	if w, ok := src.(interface{ Unwrap() Source }); ok {
+		src = w.Unwrap()
+	}
+	l, ok := src.(*Live)
+	return l, ok
+}
+
 // Logs implements Source.
 func (l *Live) Logs(ctx context.Context, id string, o docker.LogOptions) (LogStream, error) {
 	r, err := l.Client.Logs(ctx, id, o)

@@ -63,6 +63,9 @@ type Options struct {
 	// Replay controls the recording Source plays, when it is one; its
 	// clock is the UI's.
 	Replay Replay
+	// Rewind is how much of the recent past to keep for [ and ]; 0 turns
+	// rewind off.
+	Rewind time.Duration
 }
 
 // Replay controls a recording being played back (record.Player).
@@ -113,6 +116,14 @@ type Model struct {
 	err      error // the last reading's error
 	paused   bool
 	hist     map[string]*history
+
+	// The latest reading, which is what snap, signs and hist are unless
+	// the screen shows the past.
+	liveSnap  *engine.Snapshot
+	liveSigns []explain.Sign
+	liveHist  map[string]*history
+	past      *past // nil when rewind is off
+	at        int64 // the past reading shown, or -1
 
 	events     []docker.Event // newest last
 	eventsCh   <-chan docker.Event
@@ -206,6 +217,7 @@ func New(opts Options) Model {
 	if m.interval <= 0 {
 		m.interval = 2 * time.Second
 	}
+	m.liveHist, m.past, m.at = m.hist, newPast(opts.Rewind, m.interval), -1
 	if m.clock == nil && m.replay != nil {
 		m.clock = m.replay.Now
 	}
@@ -442,7 +454,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.tickCmd()
 
 	case resampleMsg:
-		if msg.err == nil && m.snap != nil && !msg.snap.Time.Before(m.snap.Time) {
+		if msg.err == nil && m.liveSnap != nil && !msg.snap.Time.Before(m.liveSnap.Time) {
 			m.adopt(msg.snap)
 		}
 		return m, nil
@@ -524,19 +536,39 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// apply takes in a new reading.
+// apply takes in a new reading. It goes on the screen unless that shows
+// the past.
 func (m *Model) apply(s *engine.Snapshot) {
-	m.snap = s
+	m.liveSnap = s
+	pushReading(m.liveHist, s)
+	m.liveSigns = m.watch.Update(s)
+	if m.past != nil {
+		m.past.add(s, m.liveSigns)
+	}
+	if m.rewound() {
+		if m.at < m.past.first { // the moment shown is no longer remembered
+			m.showPast(m.past.first)
+		}
+		return
+	}
+	m.snap, m.signs = s, m.liveSigns
+	m.rebuildRows()
+}
+
+// pushReading adds a reading to each container's graphs, and drops those
+// of containers that are gone. Live readings and rewind both go through
+// here, so a past graph is the one that was on screen then.
+func pushReading(hist map[string]*history, s *engine.Snapshot) {
 	seen := map[string]bool{}
 	for _, c := range s.Containers {
 		seen[c.ID] = true
 		if !c.Primed {
 			continue
 		}
-		h := m.hist[c.ID]
+		h := hist[c.ID]
 		if h == nil {
 			h = newHistory()
-			m.hist[c.ID] = h
+			hist[c.ID] = h
 		}
 		h.cpu.Push(c.CPUFrac(s.Info.NCPU))
 		h.mem.Push(c.MemFrac())
@@ -545,26 +577,28 @@ func (m *Model) apply(s *engine.Snapshot) {
 		h.rd.Push(c.ReadBps)
 		h.wr.Push(c.WriteBps)
 	}
-	for id := range m.hist {
+	for id := range hist {
 		if !seen[id] {
-			delete(m.hist, id)
+			delete(hist, id)
 		}
 	}
-	m.signs = m.watch.Update(s)
-	m.rebuildRows()
 }
 
 // adopt shows a reading taken between ticks: the containers there are and
 // their states, with the rates of the last regular one.
 func (m *Model) adopt(s *engine.Snapshot) {
 	for _, c := range s.Containers {
-		old := m.snap.Find(c.ID)
+		old := m.liveSnap.Find(c.ID)
 		if old == nil || !c.Sampled || !old.Primed {
 			continue
 		}
 		base, insp, state := c.Container, c.Inspect, *old
 		state.Container, state.Inspect = base, insp
 		*c = state
+	}
+	m.liveSnap = s
+	if m.rewound() {
+		return
 	}
 	m.snap = s
 	if d := m.detail; d != nil && d.proj == "" && s.Find(d.id) == nil {
@@ -620,7 +654,7 @@ func (m *Model) hasEvent(e docker.Event) bool {
 // first.
 func (m Model) containerEvents(id string) []docker.Event {
 	var out []docker.Event
-	for _, e := range m.events {
+	for _, e := range m.shownEvents() {
 		if e.Type == "container" && e.Actor.ID == id {
 			out = append(out, e)
 		}
@@ -645,6 +679,9 @@ const learnIntro = "What harbor shows, where Docker keeps it, and why the number
 
 func (m *Model) switchTab(t tab) tea.Cmd {
 	m.closeDetail()
+	if !t.hasPast() && t != tabLearn {
+		m.goLive()
+	}
 	m.tab, m.help, m.layersFocus, m.plan, m.menu, m.learning = t, false, false, nil, nil, false
 	switch t {
 	case tabImages:

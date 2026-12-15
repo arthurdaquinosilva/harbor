@@ -374,6 +374,13 @@ func (m Model) inspectRows() int { return m.logRows() }
 
 // ---------------------------------------------------------------- views ---
 
+func (m Model) goneText() string {
+	if m.rewound() {
+		return "This container did not exist at " + m.snap.Time.Local().Format("15:04:05") + ". Press ] to go forward, or esc to return to live."
+	}
+	return "This container no longer exists. Press esc to go back."
+}
+
 func (m Model) viewDetail(w, h int) string {
 	d := m.detail
 	if d.proj != "" {
@@ -381,7 +388,7 @@ func (m Model) viewDetail(w, h int) string {
 	}
 	c := m.snap.Find(d.id)
 	if c == nil {
-		return widget.Card(d.name, "", []string{"", style.S.Muted.Render("This container no longer exists. Press esc to go back.")}, w, h, true)
+		return widget.Card(d.name, "", []string{"", style.S.Muted.Render(m.goneText())}, w, h, true)
 	}
 	switch d.mode {
 	case modeLogs:
@@ -644,6 +651,15 @@ func sourceColor(i int) styleColor {
 	return []styleColor{c.Cyan, c.Purple, c.Green, c.Blue, c.Orange, c.Teal, c.Pink}[i%7]
 }
 
+// logEnd is where a followed log ends: at its newest line, or while
+// rewound, at the last one written by the moment shown.
+func (m Model) logEnd(lines []logEntry) int {
+	if !m.rewound() {
+		return len(lines)
+	}
+	return sort.Search(len(lines), func(i int) bool { return lines[i].Time.After(m.snap.Time) })
+}
+
 func (m Model) viewLogs(w, h int) string {
 	d := m.detail
 	inner := widget.CardInner(w)
@@ -651,7 +667,7 @@ func (m Model) viewLogs(w, h int) string {
 	lines := d.filtered()
 	end := len(lines) - d.logOff
 	if d.follow {
-		end = len(lines)
+		end = m.logEnd(lines)
 	}
 	start := max(0, end-rows)
 	timeW := 8
@@ -680,6 +696,9 @@ func (m Model) viewLogs(w, h int) string {
 		}
 		body = append(body, gutter+" "+t+names[l.from]+style.S.Text.Render(sanitize(l.Text)))
 	}
+	if len(lines) > 0 && end == 0 {
+		body = append(body, "", style.S.Muted.Render("  it had written nothing by then that harbor has: the oldest line here is from "+lines[0].Time.Local().Format("15:04:05")))
+	}
 	if len(lines) == 0 {
 		msg := "waiting for output…"
 		switch {
@@ -695,6 +714,8 @@ func (m Model) viewLogs(w, h int) string {
 
 	var info []string
 	switch {
+	case m.rewound() && d.follow:
+		info = append(info, style.FG(style.C.Purple).Render("◀")+style.S.Muted.Render(" up to "+m.snap.Time.Local().Format("15:04:05")))
 	case d.logEnded():
 		info = append(info, style.S.Muted.Render("ended"))
 	case d.follow:

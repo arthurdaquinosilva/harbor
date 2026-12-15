@@ -198,6 +198,9 @@ type Recorder struct {
 // NewRecorder records src's answers to w.
 func NewRecorder(src engine.Source, w *Writer) *Recorder { return &Recorder{Source: src, w: w} }
 
+// Unwrap is the Source being recorded.
+func (r *Recorder) Unwrap() engine.Source { return r.Source }
+
 // Info implements engine.Source.
 func (r *Recorder) Info(ctx context.Context) (docker.Info, error) {
 	v, err := r.Source.Info(ctx)

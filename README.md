@@ -46,6 +46,12 @@ answering, the services that depend on it, and the docker command that does the 
 - **Sizes are as sure as the engine lets them be**: "at least" when images share layers with each other, "up to" when
   the build cache may keep some. `make test-sandbox` compares each promise with what a real engine then freed.
 
+## Rewind
+
+Something happened and you looked too late? `[` and `]` step back and forward through the last half hour, and `{` and
+`}` jump between the moments something went wrong. Containers, graphs, *What's happening*, events and logs all show
+that moment; `esc` returns to now. `--rewind` changes how much is kept.
+
 ## Recording
 
 A crash loop at 3 a.m. or a CPU spike during a deploy is gone by the time you look. Record it, and replay it later

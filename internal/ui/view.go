@@ -80,6 +80,8 @@ func (m Model) header() chrome.Header {
 			style.S.Subtle.Render(machine(i))+style.S.Muted.Render(" · "+m.snap.Engine()+" "+m.snap.Version.Version))
 		state := style.FG(style.C.Green).Render("●") + style.S.Muted.Render(" live "+shortDur(m.interval))
 		switch {
+		case m.rewound():
+			state = style.FG(style.C.Purple).Render("◀") + style.S.Muted.Render(" rewind  ") + style.S.Subtle.Render(m.snap.Time.Local().Format("15:04:05"))
 		case m.err != nil:
 			state = style.FG(style.C.Red).Render("●") + style.S.Muted.Render(" engine not answering")
 		case m.replay != nil:
@@ -113,6 +115,11 @@ func goArch(a string) string {
 	return a
 }
 
+// timelineShown reports whether the footer is the timeline while rewound.
+func (m Model) timelineShown() bool {
+	return m.question == nil && m.input == nil && !m.help && !m.learning && m.menu == nil && m.plan == nil && m.tab != tabLearn
+}
+
 func (m Model) footer() string {
 	if q := m.question; q != nil {
 		return chrome.Question(q.msg, m.w)
@@ -124,6 +131,9 @@ func (m Model) footer() string {
 		field := style.S.Key.Render("/") + " " + style.S.Text.Render(in.text) + style.FG(style.C.Accent).Render("▏")
 		hints := chrome.Hint("enter", "apply") + "    " + chrome.Hint("esc", "clear") + "  "
 		return layout.Spread("  "+field, hints, m.w)
+	}
+	if m.rewound() && m.timelineShown() {
+		return m.viewTimeline()
 	}
 	var hints []string
 	switch {

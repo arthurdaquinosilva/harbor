@@ -18,8 +18,9 @@ import (
 func (m Model) visibleEvents() []docker.Event {
 	f := strings.ToLower(m.eventsFilt)
 	var out []docker.Event
-	for i := len(m.events) - 1; i >= 0; i-- {
-		e := m.events[i]
+	evs := m.shownEvents()
+	for i := len(evs) - 1; i >= 0; i-- {
+		e := evs[i]
 		text, _ := explain.EventIn(e, m.events)
 		line := strings.ToLower(e.Type + " " + e.Action + " " + explain.Subject(e) + " " + text)
 		if f != "" {
