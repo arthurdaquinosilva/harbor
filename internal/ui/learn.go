@@ -102,11 +102,30 @@ var topics = []learn.Topic{
 		},
 	},
 	{
+		Title:  "Inside a container: processes, files and secrets",
+		Source: "GET /containers/{id}/top · changes · json",
+		Body: []string{
+			"A container's processes are ordinary processes of the engine's machine, so ps there lists them all. The PID namespace gives each two numbers: the machine's, and the container's own, where the first process is PID 1. That one matters: when it ends the container ends, whatever else still runs, and the signal docker stop sends goes to it alone. A shell as PID 1 does not pass it on, which is why some containers take ten seconds to stop.",
+			"Everything a container writes outside its volumes goes to its writable layer. docker diff lists it. It lasts as long as the container: a restart keeps it, removing the container or recreating it (as docker compose up does after a change) deletes it. Uploads or a database among the changed files are a sign that a volume is missing.",
+			"Environment variables are not a safe: docker inspect shows them to anyone who can reach the socket, every process in the container inherits them, and an ENV in a Dockerfile ships with the image. Compose's secrets arrive as files under /run/secrets instead, and many images read a NAME_FILE variable that says where.",
+		},
+	},
+	{
 		Title:  "Volumes and bind mounts",
 		Source: "GET /system/df · Mounts",
 		Body: []string{
 			"A named volume is a directory Docker creates and manages under /var/lib/docker/volumes on the engine's machine, mounted into containers at a path you choose. It bypasses the layered filesystem, so writes are as fast as the disk, and it outlives the containers that use it. A bind mount (-v /path:/path) mounts a directory of the host instead.",
 			"Anonymous volumes, named by 64 hex digits, come from an image's VOLUME instruction when no volume is given for that path. They are left behind when a container is removed without -v, and are the usual unused volumes. Measuring every volume's size means walking its files, so harbor measures when you open the Volumes view, or when you press r.",
+		},
+	},
+	{
+		Title:  "Networks: who can reach whom",
+		Source: "GET /networks · inspect's NetworkSettings.Networks",
+		Body: []string{
+			"Each container has its own network namespace: its own interfaces, addresses and ports, which is why ten containers can all listen on port 80. A bridge network is a virtual switch on the engine's machine. A container on it gets one end of a virtual cable (a veth pair) as its eth0, and an address; the other end is plugged into the bridge.",
+			"Containers on the same network reach each other on every port, published or not. Containers on different networks do not, so a project that keeps its database on a network of its own, shared only with what needs it, has put a wall around it. Marked internal, that network also has no route to the internet.",
+			"On a network you made, the engine answers DNS at 127.0.0.11 inside each container, so db finds the container called db whatever its address is today. The default bridge has no such names. Compose makes a network per project, where each service's name works.",
+			"Traffic out goes through the bridge's gateway and leaves with the machine's address (NAT). Traffic in needs a published port.",
 		},
 	},
 	{

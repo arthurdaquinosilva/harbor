@@ -112,6 +112,8 @@ func (m Model) whyTitle() string {
 		return "Removing things: what goes and what stays"
 	case m.detail != nil && m.detail.mode == modeLogs:
 		return "Logs and exec"
+	case m.detail != nil && m.detail.mode == modeInside:
+		return "Inside a container: processes, files and secrets"
 	case m.detail != nil:
 		if t := about(m.detail.id); t != "" {
 			return t
@@ -136,6 +138,8 @@ func (m Model) whyTitle() string {
 		return "Image layers and overlayfs"
 	case tabVolumes:
 		return "Volumes and bind mounts"
+	case tabNetworks:
+		return "Networks: who can reach whom"
 	case tabEvents:
 		return "Restart policies and crash loops"
 	}

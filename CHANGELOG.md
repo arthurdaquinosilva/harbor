@@ -16,12 +16,17 @@ The first version.
 - Images with the bytes each layer adds and the Dockerfile step that made it; volumes and disk usage; the event
   stream, each event explained; a Learn view.
 - *What's happening*: what needs attention, in a sentence each, worst first; `w` opens the Learn page behind it.
-- Removing containers, images and volumes, and pruning, each after a preview of what goes, what stays and what it
+- Inside a container (`n`): its processes as a tree, the files it changed on top of its image, its health check's last
+  results, and its environment, with values that look like secrets hidden until `v`.
+- Networks: a map of who is on each, with addresses and published ports, and what that means.
+- Images: which layers, and how many bytes, an image shares with others.
+- Rewind: `[` `]` step back through the last half hour, `{` `}` jump between the moments something went wrong.
+- Removing containers, images, volumes and networks, and pruning, each after a preview of what goes, what stays and what it
   frees. Nothing is forced, and deleting data for good takes `y` instead of `enter`. Pulling images; killing.
 - Compose projects: containers grouped under them, with totals and start order; stop, start, restart and take down a
   whole project; its logs merged by time. Logs go on when a container restarts.
 - `harbor record`, `harbor --record` and `harbor replay`: save what the engine answers and play it back in the UI.
-  Environment variable values are redacted in recordings.
+  Environment variable values and build arguments are redacted in recordings.
 - `harbor doctor`, `--debug`, `--demo`, `--host`, themes (dark, light, colorblind, mono).
 - Engines: Docker Engine (tested on colima and Linux, and on a cgroup v1 kernel) and Podman 6 (tested), whose differences harbor names: no
   throttling counters, no memory breakdown, restarts without back-off. Docker Desktop, OrbStack and Rancher Desktop

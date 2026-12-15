@@ -335,3 +335,25 @@ func TestStartOrderCycle(t *testing.T) {
 		t.Fatal("hung")
 	}
 }
+
+func TestRemoveNetwork(t *testing.T) {
+	src := engine.NewDemo(nil)
+	s := state(t, src)
+	for _, n := range s.Networks {
+		p := RemoveNetwork(s, n)
+		switch n.Name {
+		case "bridge", "host", "none", "shop_default", "shop_data":
+			if p.Blocked == "" || len(p.Ops) != 0 {
+				t.Errorf("%s: can be removed", n.Name)
+			}
+		default:
+			has(t, p, "Nothing is lost", "compose project blog")
+			run(t, src, p)
+			for _, left := range state(t, src).Networks {
+				if left.ID == n.ID {
+					t.Errorf("%s is still there", n.Name)
+				}
+			}
+		}
+	}
+}

@@ -45,6 +45,8 @@ func (m Model) View() string {
 			body = m.viewImages(bw, bh)
 		case tabVolumes:
 			body = m.viewVolumes(bw, bh)
+		case tabNetworks:
+			body = m.viewNetworks(bw, bh)
 		case tabEvents:
 			body = m.viewEvents(bw, bh)
 		}
@@ -53,7 +55,7 @@ func (m Model) View() string {
 }
 
 var helpNote = []string{
-	style.S.Muted.Render("harbor reads the Docker Engine API on its Unix socket; the Learn tab (5) explains every number."),
+	style.S.Muted.Render("harbor reads the Docker Engine API on its Unix socket; the Learn tab (6) explains every number."),
 }
 
 func (m Model) header() chrome.Header {
@@ -183,6 +185,12 @@ func (m Model) footer() string {
 		case tabVolumes:
 			hints = []string{chrome.Hint("↑↓", "select"), chrome.Hint("d", "remove"), chrome.Hint("P", "prune"), chrome.Hint("r", "measure again"),
 				chrome.Hint("?", "all keys"), chrome.Hint("q", "quit")}
+		case tabNetworks:
+			hints = []string{chrome.Hint("↑↓", "select"), chrome.Hint("enter", "scroll the map"), chrome.Hint("d", "remove"), chrome.Hint("P", "prune"),
+				chrome.Hint("?", "all keys"), chrome.Hint("q", "quit")}
+			if m.mapFocus {
+				hints = []string{chrome.Hint("↑↓", "scroll"), chrome.Hint("esc", "networks"), chrome.Hint("?", "all keys"), chrome.Hint("q", "quit")}
+			}
 		case tabEvents:
 			hints = []string{chrome.Hint("↑↓", "select"), chrome.Hint("enter", "container"), chrome.Hint("/", "filter"),
 				chrome.Hint("?", "all keys"), chrome.Hint("q", "quit")}

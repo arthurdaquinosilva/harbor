@@ -57,11 +57,15 @@ type insideMsg struct {
 }
 
 type filesMsg struct {
-	id       string
-	files    []explain.FileChange
-	size     int64
-	err      error
-	imageEnv []string
+	id    string
+	files []explain.FileChange
+	size  int64
+	err   error
+}
+
+type imageEnvMsg struct {
+	id  string
+	env []string
 }
 
 func (m *Model) openInside() tea.Cmd {
@@ -76,13 +80,16 @@ func (m *Model) openInside() tea.Cmd {
 		ctx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
 		w, err := src.Changes(ctx, id)
-		msg := filesMsg{id: id, files: explain.FoldChanges(w.Changes), size: w.Size, err: err}
-		if im, err := src.InspectImage(ctx, image); err == nil {
-			msg.imageEnv = append([]string{}, im.Config.Env...)
-		}
-		return msg
+		return filesMsg{id: id, files: explain.FoldChanges(w.Changes), size: w.Size, err: err}
 	}
-	return tea.Batch(m.readInside(), files)
+	env := func() tea.Msg { // apart: comparing files can take seconds
+		im, err := src.InspectImage(ctx, image)
+		if err != nil {
+			return nil
+		}
+		return imageEnvMsg{id: id, env: append([]string{}, im.Config.Env...)}
+	}
+	return tea.Batch(m.readInside(), env, files)
 }
 
 // readInside reads the open container's processes and health, when the
@@ -122,7 +129,7 @@ func (m *Model) takeInside(msg insideMsg) {
 func (m *Model) takeFiles(msg filesMsg) {
 	if d := m.detail; d != nil && d.id == msg.id && d.inside != nil {
 		in := d.inside
-		in.files, in.size, in.filesErr, in.filesIn, in.imageEnv = msg.files, msg.size, msg.err, true, msg.imageEnv
+		in.files, in.size, in.filesErr, in.filesIn = msg.files, msg.size, msg.err, true
 	}
 }
 

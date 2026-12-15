@@ -55,7 +55,7 @@ func (m Model) imageRows() int {
 func (m Model) layerRows() int {
 	bw, bh := m.bodySize()
 	_, _, _, _, lh := m.imagesLayout(bw, bh)
-	return max(0, widget.CardBody(lh)-3)
+	return max(0, widget.CardBody(lh)-m.layerHead()-1)
 }
 
 func (m Model) viewImages(w, h int) string {
@@ -176,12 +176,17 @@ func (m Model) layersCard(w, h int) string {
 	}
 	head := style.S.Big.Render(format.Bytes(uint64(sum))) +
 		style.S.Muted.Render(fmt.Sprintf("  in %d steps, %d of them adding files", len(steps), adding))
-	body := []string{head, ""}
+	body := []string{head}
+	if l, ok := m.sharedLine(*im, steps); ok {
+		body = append(body, l)
+	}
+	body = append(body, "")
+	shared := m.sharedSteps(*im, steps)
 
 	sizeW, barW := 9, min(12, inner/6)
-	rows := max(0, widget.CardBody(h)-3)
+	rows := max(0, widget.CardBody(h)-m.layerHead()-1)
 	off := max(0, min(m.lcur.Offset, len(steps)-rows))
-	for _, s := range steps[off:min(len(steps), off+rows)] {
+	for i, s := range steps[off:min(len(steps), off+rows)] {
 		instr, rest := splitInstruction(s.CreatedBy)
 		var size, bar string
 		if s.Size == 0 {
@@ -196,7 +201,11 @@ func (m Model) layersCard(w, h int) string {
 		if s.Size == 0 {
 			text = style.S.Muted.Render(instr) + " " + style.S.Faint.Render(rest)
 		}
-		body = append(body, size+"  "+bar+"  "+text)
+		mark := " "
+		if shared[off+i] {
+			mark = style.FG(colImages).Render(sharedMark)
+		}
+		body = append(body, size+"  "+bar+" "+mark+" "+text)
 	}
 	var info string
 	if len(steps) > rows && rows > 0 {
@@ -232,6 +241,9 @@ func splitInstruction(createdBy string) (instr, rest string) {
 		return "FROM", "base image (" + strings.TrimPrefix(s, "# ") + ")"
 	}
 	word, rest, _ := strings.Cut(s, " ")
+	if word == "ENV" || word == "ARG" {
+		rest, _ = explain.MaskEnv(rest)
+	}
 	if strings.ToUpper(word) == word && len(word) >= 3 {
 		return word, rest
 	}

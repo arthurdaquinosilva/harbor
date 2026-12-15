@@ -16,14 +16,14 @@ harbor \- a terminal UI for Docker that explains what it shows
 .RI [ flags ] " file"
 .SH DESCRIPTION
 .B harbor
-shows a container engine's containers, images, volumes and events, live,
-and explains them: CPU against its quota and how often the kernel
+shows a container engine's containers, images, volumes, networks and events,
+live, and explains them: CPU against its quota and how often the kernel
 throttled it, memory against its limit, network and disk traffic, why a
 container exited, was killed for running out of memory, or keeps
 restarting, and which Dockerfile step made each image layer.
 It groups containers by compose project, and can stop, start, restart,
 pause, kill and remove them, pull and remove images, remove volumes and
-prune what nothing uses.
+networks, and prune what nothing uses.
 .PP
 It speaks the Docker Engine API over the engine's Unix socket, so it works
 with Docker Engine, Docker Desktop, colima, OrbStack, Rancher Desktop and
@@ -31,7 +31,13 @@ Podman's Docker\-compatible socket.
 On macOS the engine runs in a Linux virtual machine: the CPU count, memory
 and disk harbor shows are that machine's.
 .PP
-Views: Containers, Images, Volumes, Events and Learn.
+For each container it can also show its processes, the files it changed on
+top of its image, its health check\(aqs last results and its environment,
+where values that look like secrets are hidden until
+.B v
+is pressed.
+.PP
+Views: Containers, Images, Volumes, Networks, Events and Learn.
 Press
 .B ?
 inside harbor for every key binding.
@@ -101,8 +107,8 @@ Flags:
 and
 .BR \-\-debug .
 A recording holds containers, stats, inspect output, events, and every
-minute images, their layers and disk usage, gzip\-compressed; it does not
-hold logs.
+minute images, their layers, networks and disk usage, gzip\-compressed; it
+does not hold logs, processes or changed files.
 A recording cut short plays back up to its last answer.
 .TP
 .BI "harbor replay " file
@@ -149,8 +155,9 @@ It never forces a removal, and deleting data for good takes
 .B y
 instead of enter.
 Recordings contain container names, commands, labels, mounts and image
-names as the engine reports them; the values of environment variables are
-replaced by (redacted), as they often hold passwords and tokens.
+names as the engine reports them; the values of environment variables and
+build arguments are replaced by (redacted), as they often hold passwords
+and tokens.
 Read a recording before you share it.
 .SH EXAMPLES
 .TP

@@ -30,7 +30,8 @@ tuikit or a shared module if both apps need it.
   code, and no guesses: `make test-sandbox` compares its promises with a real engine.
 - `internal/record`: recordings (the engine's answers, with times; env values redacted) and `Player`, which replays
   one as a Source, streaming it so memory does not grow with its length.
-- `internal/ui`: views. `theme.go` says what each colour means; keep it true.
+- `internal/ui`: views. `rewind.go` keeps past readings in memory; the timeline is copied from pulse, and belongs in
+  tuikit. `theme.go` says what each colour means; keep it true.
 
 ## Working here
 
@@ -39,6 +40,8 @@ tuikit or a shared module if both apps need it.
 - `make fixtures` starts test containers (throttled, OOM loop, published port, disk traffic, failed run);
   `make live-frames` renders from the real engine. Real engines find bugs the demo cannot (multi-line commands,
   digests as tags): check both.
+- Environment values are shown through `explain.MaskEnv`, and recorded only redacted, wherever they come from: inspect,
+  an image's config, or its history (`ENV`, build arguments).
 - Text from the engine (names, commands, logs, health output) goes through `sanitize` before it is drawn. Treat it
   as hostile; `make fuzz` runs the fuzz targets.
 - Cards cut lines that are too long, so `frametest` cannot see text laid out wider than its card: compare

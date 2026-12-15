@@ -94,6 +94,21 @@ func (s *Snapshot) Find(id string) *Container {
 	return nil
 }
 
+// OnNetwork lists the containers on a network, sorted by name, stopped
+// ones included: they return to it when they start.
+func (s *Snapshot) OnNetwork(name string) []*Container {
+	var out []*Container
+	for _, c := range s.Containers {
+		if c.Inspect == nil {
+			continue
+		}
+		if _, ok := c.Inspect.NetworkSettings.Networks[name]; ok {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // Totals sums the running containers' usage.
 func (s *Snapshot) Totals() (cpu float64, mem uint64, running int) {
 	for _, c := range s.Containers {

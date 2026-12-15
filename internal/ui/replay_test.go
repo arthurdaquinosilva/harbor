@@ -63,7 +63,7 @@ func TestReplayUI(t *testing.T) {
 	if !strings.Contains(ansi.Strip(m.View()), "replay ×1") {
 		t.Errorf("the header does not say it is a replay:\n%s", ansi.Strip(m.View()))
 	}
-	for _, k := range []string{"1", "2", "3", "4", "5"} {
+	for _, k := range []string{"1", "2", "3", "4", "5", "6"} {
 		v := press(m, k)
 		frametest.Check(t, "replay tab "+k, v.(Model).View(), 120, 36)
 	}

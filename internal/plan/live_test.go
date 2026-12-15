@@ -112,7 +112,7 @@ func TestSandbox(t *testing.T) {
 	}
 	refused := func(what string, p Plan, op engine.Op) {
 		t.Helper()
-		if what != "network" && p.Blocked == "" {
+		if p.Blocked == "" {
 			t.Errorf("%s in use: the plan is not blocked", what)
 		}
 		if _, err := l.Do(ctx, op); err == nil {
@@ -151,7 +151,7 @@ func TestSandbox(t *testing.T) {
 	}
 	for _, n := range s.Networks {
 		if n.Name == "shop_default" {
-			refused("network", Plan{}, engine.Op{Verb: engine.Remove, Kind: engine.KindNetwork, ID: n.ID})
+			refused("network", RemoveNetwork(s, n), engine.Op{Verb: engine.Remove, Kind: engine.KindNetwork, ID: n.ID})
 		}
 	}
 	if _, err := l.Do(ctx, engine.Op{Verb: engine.Remove, Kind: engine.KindContainer, ID: byName(s, "loner").ID}); err == nil {

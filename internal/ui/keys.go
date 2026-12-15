@@ -12,7 +12,7 @@ import (
 
 var helpGroups = []chrome.Group{
 	{Title: "General", Items: []chrome.Binding{
-		{Keys: "1 – 5", Desc: "Containers · Images · Volumes · Events · Learn"},
+		{Keys: "1 – 6", Desc: "Containers · Images · Volumes · Networks · Events · Learn"},
 		{Keys: "tab", Desc: "next view"},
 		{Keys: "w", Desc: "why: the Learn page about what is on screen"},
 		{Keys: "P", Desc: "prune: what nothing uses, and what it would free"},
@@ -65,8 +65,9 @@ var helpGroups = []chrome.Group{
 		{Keys: "p", Desc: "pull an image, or the selected one again"},
 		{Keys: "d", Desc: "remove, after showing what goes and what stays"},
 	}},
-	{Title: "Volumes and events", Items: []chrome.Binding{
-		{Keys: "d", Desc: "remove the volume, after showing what goes"},
+	{Title: "Volumes, networks and events", Items: []chrome.Binding{
+		{Keys: "d", Desc: "remove the volume or network, after showing what goes"},
+		{Keys: "enter →", Desc: "scroll the network's map"},
 		{Keys: "r", Desc: "measure volume sizes again"},
 		{Keys: "enter", Desc: "open the event's container"},
 		{Keys: "/", Desc: "filter events"},
@@ -142,6 +143,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.closeDetail()
 		case m.layersFocus:
 			m.layersFocus = false
+		case m.mapFocus:
+			m.mapFocus = false
 		case m.tab == tabContainers && m.filter != "":
 			m.filter = ""
 			m.rebuildRows()
@@ -149,7 +152,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.eventsFilt = ""
 		}
 		return m, nil
-	case "1", "2", "3", "4", "5":
+	case "1", "2", "3", "4", "5", "6":
 		return m, m.switchTab(tab(k[0] - '1'))
 	case "tab":
 		return m, m.switchTab((m.tab + 1) % numTabs)
@@ -216,6 +219,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.imagesKey(k)
 	case tabVolumes:
 		return m.volumesKey(k)
+	case tabNetworks:
+		return m.networksKey(k)
 	case tabEvents:
 		return m.eventsKey(k)
 	}

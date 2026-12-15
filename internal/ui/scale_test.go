@@ -68,7 +68,7 @@ func TestSoak(t *testing.T) {
 	if live == nil {
 		t.Fatal("no engine")
 	}
-	m := New(Options{Version: "soak", Source: live})
+	m := New(Options{Version: "soak", Source: live, Interval: 2 * time.Second, Rewind: 30 * time.Minute})
 	mm, _ := m.Update(tea.WindowSizeMsg{Width: 160, Height: 48})
 	m = mm.(Model)
 	cpu := func() time.Duration {
@@ -112,8 +112,12 @@ func TestSoak(t *testing.T) {
 	if slowest > interval {
 		t.Errorf("a reading took longer than the %s between them", interval)
 	}
-	// Histories grow until they are full; past that, nothing should.
-	if perContainer := (int64(late) - int64(early)) / int64(max(len(m.snap.Containers), 1)); perContainer > 64<<10 {
-		t.Errorf("the heap grew %d KiB per container", perContainer>>10)
+	// What grows is the graphs' histories, until they are full, and rewind,
+	// by what maxPastContainers counts on.
+	kept := int64(m.past.containers)
+	grew := int64(late) - int64(early)
+	t.Logf("%d readings of a container kept for rewind: the heap grew %d bytes for each", kept, grew/max(kept, 1))
+	if limit := int64(len(m.snap.Containers))*64<<10 + kept*1000; grew > limit {
+		t.Errorf("the heap grew %d KiB, more than %d", grew>>10, limit>>10)
 	}
 }

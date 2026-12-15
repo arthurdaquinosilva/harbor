@@ -6,7 +6,7 @@ MANDIR  ?= $(PREFIX)/share/man/man1
 FUZZTIME ?= 30s
 SOAK    ?= 1m
 
-.PHONY: build run check test race fuzz test-linux test-podman podman-fixtures sandbox sandbox-podman test-sandboxcrowd soak bench sandbox-cleancgroupv1-vm test-cgroupv1 frames live-frames screenshots fixtures fixtures-clean dist install uninstall clean
+.PHONY: build run check test race fuzz test-linux test-podman podman-fixtures sandbox sandbox-podman test-sandbox crowd soak bench sandbox-clean cgroupv1-vm test-cgroupv1 frames live-frames screenshots fixtures fixtures-clean dist install uninstall clean
 
 build:
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(BINARY) ./cmd/harbor

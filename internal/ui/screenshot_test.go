@@ -28,10 +28,13 @@ func TestScreenshots(t *testing.T) {
 		{"logs", "harbor: logs", "1 l"},
 		{"project", "harbor: a compose project", "1 home"},
 		{"plan", "harbor: what will this do?", "1 home d"},
+		{"inside", "harbor: inside a container", "1 n"},
+		{"rewind", "harbor: rewind", "1 [ [ [ [ [ [ [ ["},
 		{"images", "harbor: image layers", "2 down down"},
 		{"volumes", "harbor: disk usage and volumes", "3"},
-		{"events", "harbor: events, explained", "4 down"},
-		{"learn", "harbor: learn", "5"},
+		{"networks", "harbor: who can reach whom", "4"},
+		{"events", "harbor: events, explained", "5 down"},
+		{"learn", "harbor: learn", "6"},
 	}
 	base := demoModel(150, 42)
 	for _, sh := range shots {

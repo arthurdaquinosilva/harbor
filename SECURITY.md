@@ -23,7 +23,10 @@ must never do more than you ask:
   whoever built or runs the container. Bugs where such text moves the cursor, changes colours, sets the terminal's
   title, reorders text, crashes harbor or makes it allocate without bound are in scope.
 - **Recordings** (`harbor record`) hold container names, commands, labels, mounts and image names. Environment
-  variable values are redacted, as they often hold secrets; a value that reaches a recording anyway is in scope.
+  variable values and build arguments are redacted, as they often hold secrets; a value that reaches a recording
+  anyway is in scope.
+- **Secrets on screen.** Environment values that look like secrets are hidden until `v`. This is a guess from their
+  names, against someone looking over your shoulder, not a protection from anyone who can use the engine.
 - **The shell** (`e`) runs `sh` in the container with your terminal attached; harbor must restore your terminal
   whatever the shell does.
 

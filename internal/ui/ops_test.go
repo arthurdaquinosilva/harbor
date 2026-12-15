@@ -220,7 +220,7 @@ func TestWhyTopicsExist(t *testing.T) {
 	for _, title := range topicTitles {
 		check(title)
 	}
-	for _, keys := range []string{"1", "1 home", "1 P", "1 d", "1 l", "1 enter", "1 end", "2", "3", "4"} {
+	for _, keys := range []string{"1", "1 home", "1 P", "1 d", "1 l", "1 enter", "1 end", "1 n", "2", "3", "4", "5"} {
 		m := press(demoModel(120, 36), strings.Fields(keys)...).(Model)
 		check(m.whyTitle())
 		stop(m)
@@ -297,7 +297,7 @@ func TestLogsResumeAfterRestart(t *testing.T) {
 func TestReplayCannotChange(t *testing.T) {
 	m := demoModel(120, 36)
 	m.replay = fakeReplay{}
-	for _, keys := range [][]string{{"1", "d"}, {"1", "P"}, {"1", "x"}, {"1", "home", "x"}, {"2", "p"}, {"2", "d"}, {"3", "d"}} {
+	for _, keys := range [][]string{{"1", "d"}, {"1", "P"}, {"1", "x"}, {"1", "home", "x"}, {"2", "p"}, {"2", "d"}, {"3", "d"}, {"4", "d"}} {
 		got := press(m, keys...).(Model)
 		if got.plan != nil || got.menu != nil || got.job != nil || got.question != nil || got.input != nil || !strings.Contains(got.status, "recording") {
 			t.Errorf("%v: status %q", keys, got.status)

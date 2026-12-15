@@ -370,7 +370,7 @@ func (m *Model) jobDone(msg jobMsg) tea.Cmd {
 		m.setStatus(sanitize(s), false)
 	}
 	m.statusUntil = m.clock().Add(8 * time.Second) // it may have taken a while: leave time to see it
-	cmds := []tea.Cmd{m.loadImages()}
+	cmds := []tea.Cmd{m.loadImages(), m.loadNets()}
 	if m.sampler != nil {
 		m.sampler.InvalidateAll()
 		cmds = append(cmds, m.resampleCmd())

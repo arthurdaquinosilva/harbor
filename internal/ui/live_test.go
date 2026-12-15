@@ -58,6 +58,8 @@ func TestLiveFrames(t *testing.T) {
 	var tm tea.Model = m
 	tm = run(tm, tm.(Model).loadImages())
 	tm = run(tm, tm.(Model).loadLayers())
+	tm = run(tm, tm.(Model).loadRoots())
+	tm = run(tm, tm.(Model).loadNets())
 	mv := tm.(Model)
 	tm = run(tm, mv.loadDisk())
 
@@ -82,6 +84,19 @@ func TestLiveFrames(t *testing.T) {
 		show("selected "+c.Name(), mm)
 		d := press(mm, "enter")
 		show("detail "+c.Name(), d)
+		if c.Labels["harbor.fixture"] != "" || few {
+			patience = 10 * time.Second // Podman takes seconds to compare files
+			in := press(mm, "n")
+			patience = 300 * time.Millisecond
+			show("inside "+c.Name(), in)
+			got := in.(Model).detail.inside
+			if c.State == "running" && (got.top == nil || len(got.top.List) == 0) {
+				t.Errorf("%s: no processes: %v", c.Name(), got.topErr)
+			}
+			if !got.filesIn || got.filesErr != nil || got.insp == nil || got.imageEnv == nil {
+				t.Errorf("%s: not read: files %v, inspect %v, image env %v", c.Name(), got.filesErr, got.insp != nil, got.imageEnv != nil)
+			}
+		}
 		if c.Name() == "web" {
 			l := press(mm, "l")
 			time.Sleep(500 * time.Millisecond)
@@ -92,7 +107,18 @@ func TestLiveFrames(t *testing.T) {
 	}
 	show("images", press(tm, "2"))
 	show("volumes", press(tm, "3"))
-	show("events", press(tm, "4"))
+	nt := press(tm, "4")
+	for i := range nt.(Model).networks() {
+		n, _ := nt.(Model).selectedNetwork()
+		show(fmt.Sprintf("network %d %s", i, n.Name), nt)
+		nt = press(nt, "down")
+	}
+	for _, im := range tm.(Model).images {
+		if _, ok := tm.(Model).roots[im.ID]; !ok {
+			t.Errorf("%s: layers not read", im.Name())
+		}
+	}
+	show("events", press(tm, "5"))
 }
 
 // TestLiveShellOutcome runs a shell in noshell (make fixtures), whose image

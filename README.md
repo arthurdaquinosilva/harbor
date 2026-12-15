@@ -21,13 +21,29 @@ harbor doctor     # how harbor finds the engine, step by step
 | View           | What you see                                                                                              |
 |----------------|-----------------------------------------------------------------------------------------------------------|
 | **Containers** | Every container with CPU, memory against its limit, network and disk I/O, ports and status, under their compose project. *What's happening* says in a sentence each what needs attention, and `w` explains it. The selected container gets live cards: CPU (with throttling), memory, network, disk; a project, its totals and start order. |
-| **Details**    | `enter`: its configuration (limits, ports, mounts, PIDs inside and out) and *What happened*: the meaning of its exit code, OOM kills, crash loops, throttling, health, with its recent events. `l` logs (follow, filter, stderr marked), `i` the raw inspect JSON, `e` a shell. |
-| **Images**     | Images by size; for the selected one, its build steps in Dockerfile order with the bytes each layer adds.  |
+| **Details**    | `enter`: its configuration (limits, ports, mounts, PIDs inside and out) and *What happened*: the meaning of its exit code, OOM kills, crash loops, throttling, health, with its recent events. `l` logs (follow, filter, stderr marked), `n` what is inside, `i` the raw inspect JSON, `e` a shell. |
+| **Images**     | Images by size; for the selected one, its build steps in Dockerfile order with the bytes each layer adds, and which of them other images share. |
 | **Volumes**    | What Docker stores on the engine's disk (image layers, containers, volumes, build cache) and which containers mount each volume. |
+| **Networks**   | A map of each network: its containers, their addresses, the ports that reach them from outside, and which are on other networks too. And what that means: who can reach whom, and by what name. |
 | **Events**     | The engine's event stream, each event explained.                                                          |
-| **Learn**      | Namespaces, cgroups, quotas and throttling, the OOM killer, exit codes, restart back-off, overlayfs, port publishing, and why the numbers on a Mac describe a Linux VM. |
+| **Learn**      | Namespaces, cgroups, quotas and throttling, the OOM killer, exit codes, restart back-off, overlayfs, networks, port publishing, and why the numbers on a Mac describe a Linux VM. |
 
 ![Why a container keeps restarting](docs/detail.svg)
+
+## Looking inside
+
+`n` opens a container up, without a shell and whether or not its image has `ps`:
+
+![Inside a container](docs/inside.svg)
+
+- **Processes**, as a tree, with the CPU and memory of each.
+- **Changed files**: what it wrote on top of its image, outside its volumes, which is what removing it would delete.
+- **Health check**: the command, and its last results with what it printed.
+- **Environment**: what was set when it was created, apart from what its image sets. Values that look like secrets are
+  hidden, here and in `i`, until you press `v`. harbor goes by names (`…_PASSWORD`, `…_TOKEN`) and passwords in URLs,
+  so a secret under a plain name is shown.
+
+![Networks](docs/networks.svg)
 
 ## Changing things
 
@@ -50,7 +66,11 @@ answering, the services that depend on it, and the docker command that does the 
 
 Something happened and you looked too late? `[` and `]` step back and forward through the last half hour, and `{` and
 `}` jump between the moments something went wrong. Containers, graphs, *What's happening*, events and logs all show
-that moment; `esc` returns to now. `--rewind` changes how much is kept.
+that moment; `esc` returns to now.
+
+![Rewind](docs/rewind.svg)
+
+`--rewind` changes how much is kept.
 
 ## Recording
 
@@ -64,8 +84,8 @@ harbor replay incident.harbor                  # space pauses, + and - change th
 ```
 
 A recording keeps what the engine answered, with the time it answered (containers, stats, inspect, events, images,
-disk usage), gzip-compressed: about 10 MB an hour for a dozen containers at the default interval. A replay feeds the
-same views and explanations as a live engine, at the recorded times. Logs are not recorded, and a replay cannot start
+networks, disk usage), gzip-compressed: about 10 MB an hour for a dozen containers at the default interval. A replay feeds the
+same views and explanations as a live engine, at the recorded times. Logs, processes and changed files are not recorded, and a replay cannot start
 or stop anything. A recording cut short (harbor killed, the machine crashed) plays back up to its last answer.
 
 ## How it works
@@ -85,7 +105,8 @@ Engines serving the same API still differ: Podman reports no CPU throttling and 
 crashing containers without Docker's back-off. Older Linux hosts use cgroup v1, whose files have other names
 (`cpu.cfs_quota_us` for `cpu.max`). harbor names the engine in its header and words its explanations for it.
 
-harbor is light: watching 150 containers takes about 1% of one CPU and 5 MB of heap (`make soak`).
+harbor is light: watching 150 containers takes about 1% of one CPU and 5 MB of heap, and rewind at
+most 40 MB more (`make soak`).
 
 On a Mac, the engine runs in a Linux VM: the CPU count, memory and disk harbor shows are the VM's, not the Mac's. The
 Learn view explains why.

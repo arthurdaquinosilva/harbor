@@ -50,6 +50,9 @@ func press(m tea.Model, keys ...string) tea.Model {
 	return m
 }
 
+// patience is how long run waits for an answer before leaving it.
+var patience = 300 * time.Millisecond
+
 // run executes cmd, and the commands it leads to, a few levels deep,
 // skipping ticks and anything that blocks.
 func run(m tea.Model, cmd tea.Cmd) tea.Model {
@@ -59,7 +62,7 @@ func run(m tea.Model, cmd tea.Cmd) tea.Model {
 		var msg tea.Msg
 		select {
 		case msg = <-done:
-		case <-time.After(300 * time.Millisecond):
+		case <-time.After(patience):
 			return m
 		}
 		switch msg := msg.(type) {
@@ -129,7 +132,7 @@ var screens = []struct{ name, keys string }{
 	{"inside-stopped", "1 end n right"},
 	{"rewind", "1 [ [ ["},
 	{"rewind-logs", "1 l [ [ [ [ [ ["},
-	{"rewind-events", "4 [ [ ["},
+	{"rewind-events", "5 [ [ ["},
 	{"project", "1 home"},
 	{"project-menu", "1 home x"},
 	{"project-logs", "1 home l"},
@@ -145,8 +148,11 @@ var screens = []struct{ name, keys string }{
 	{"images", "2"},
 	{"layers", "2 enter down down"},
 	{"volumes", "3"},
-	{"events", "4"},
-	{"learn", "5"},
+	{"networks", "4"},
+	{"network-internal", "4 enter down"},
+	{"remove-network", "4 down d"},
+	{"events", "5"},
+	{"learn", "6"},
 	{"help", "?"},
 	{"confirm", "1 r"},
 }
@@ -279,7 +285,7 @@ func stop(m tea.Model) {
 func TestTinyTerminals(t *testing.T) {
 	for _, sz := range [][2]int{{0, 0}, {1, 1}, {3, 2}, {10, 5}, {40, 10}, {69, 19}} {
 		m := demoModel(120, 36)
-		for _, tb := range []string{"1", "2", "3", "4", "5"} {
+		for _, tb := range []string{"1", "2", "3", "4", "5", "6"} {
 			func() {
 				defer func() {
 					if r := recover(); r != nil {

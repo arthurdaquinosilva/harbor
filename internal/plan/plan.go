@@ -499,3 +499,26 @@ func plural(n int, one, many string) string {
 func sortBySize(its []Item) {
 	sort.SliceStable(its, func(i, j int) bool { return its[i].Size > its[j].Size })
 }
+
+// RemoveNetwork plans docker network rm.
+func RemoveNetwork(s State, n docker.Network) Plan {
+	p := Plan{Title: "Remove network " + n.Name, Command: "docker network rm " + n.Name, Done: "removed network " + n.Name, Measured: true,
+		Ops:   []engine.Op{{Verb: engine.Remove, Kind: engine.KindNetwork, ID: n.ID, Name: n.Name}},
+		Items: []Item{{Kind: engine.KindNetwork, Name: n.Name, Note: n.Driver}}}
+	if n.Predefined() {
+		p.Ops, p.Blocked = nil, "the engine made it itself"
+		p.say(explain.Bad, "It cannot be removed", "The engine makes "+n.Name+" itself, and needs it.")
+		return p
+	}
+	if on := s.Snap.OnNetwork(n.Name); len(on) > 0 {
+		p.Ops = nil
+		p.Blocked = Names(names(on)) + " " + plural(len(on), "is", "are") + " on it"
+		p.say(explain.Bad, "Not while "+p.Blocked, "A container whose network is gone cannot start again, so harbor leaves it while any container, even a stopped one, is on it. docker network disconnect takes one off.")
+		return p
+	}
+	p.say(explain.Good, "Nothing is lost", "No container is on it. It is only a bridge and a range of addresses: no files.")
+	if pr := n.Labels[engine.LabelProject]; pr != "" {
+		p.say(explain.Info, "It belongs to the compose project "+pr, "docker compose up makes it again.")
+	}
+	return p
+}

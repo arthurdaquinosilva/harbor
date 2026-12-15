@@ -4,6 +4,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -38,6 +39,7 @@ const (
 	tabContainers tab = iota
 	tabImages
 	tabVolumes
+	tabNetworks
 	tabEvents
 	tabLearn
 	numTabs
@@ -47,6 +49,7 @@ var tabs = []chrome.Tab{
 	{Name: "Containers", Short: "Cont"},
 	{Name: "Images", Short: "Img"},
 	{Name: "Volumes", Short: "Vol"},
+	{Name: "Networks", Short: "Net"},
 	{Name: "Events", Short: "Ev"},
 	{Name: "Learn"},
 }
@@ -161,6 +164,7 @@ type Model struct {
 	icur        widget.Cursor
 	layers      map[string][]docker.HistoryItem
 	layersFocus bool
+	roots       map[string][]string // each image's layers, see loadRoots
 	lcur        widget.Cursor
 
 	// Volumes tab.
@@ -169,7 +173,13 @@ type Model struct {
 	duBusy  bool
 	vcur    widget.Cursor
 	duTaken time.Time
-	nets    []docker.Network
+
+	// Networks tab.
+	nets     []docker.Network
+	netsErr  error
+	ncur     widget.Cursor
+	mapFocus bool
+	mapOff   int
 
 	learn    viewport.Model
 	learning bool // Learn is open over the current screen, by w
@@ -212,7 +222,7 @@ func New(opts Options) Model {
 	m := Model{
 		version: opts.Version, interval: opts.Interval, clock: opts.Now, ctx: ctx, cancel: cancel, replay: opts.Replay,
 		connect: opts.Connect, attempts: opts.Attempts, hist: map[string]*history{},
-		layers: map[string][]docker.HistoryItem{}, learn: viewport.New(0, 0), grouped: true, folded: map[string]bool{},
+		layers: map[string][]docker.HistoryItem{}, roots: map[string][]string{}, learn: viewport.New(0, 0), grouped: true, folded: map[string]bool{},
 	}
 	if m.interval <= 0 {
 		m.interval = 2 * time.Second
@@ -452,6 +462,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case filesMsg:
 		m.takeFiles(msg)
 		return m, nil
+	case imageEnvMsg:
+		if d := m.detail; d != nil && d.id == msg.id && d.inside != nil {
+			d.inside.imageEnv = msg.env
+		}
+		return m, nil
 	case snapMsg:
 		m.err = msg.err
 		if msg.err == nil {
@@ -485,6 +500,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.addEvents(msg.events)
 		resume := m.resumeLogs(msg.events)
+		if m.tab == tabNetworks && slices.ContainsFunc(msg.events, func(e docker.Event) bool { return e.Type == "network" }) {
+			resume = tea.Batch(resume, m.loadNets())
+		}
 		if msg.closed {
 			m.eventsErr = msg.err
 			m.eventsWait = min(max(2*m.eventsWait, eventsWaitMin), eventsWaitMax)
@@ -513,7 +531,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case imagesMsg:
 		m.images, m.imagesErr = msg.images, msg.err
 		sortImages(m.images)
-		return m, m.loadLayers()
+		return m, tea.Batch(m.loadLayers(), m.loadRoots())
+	case rootsMsg:
+		for id, ls := range msg {
+			m.roots[id] = ls
+		}
+		return m, nil
+	case netsMsg:
+		if m.netsErr = msg.err; msg.err == nil {
+			m.nets = msg.nets
+		}
+		m.ncur.Move(0, len(m.nets), m.networkRows())
+		m.mapOff = min(m.mapOff, m.mapOverflow())
+		return m, nil
 	case layersMsg:
 		if msg.err == nil {
 			m.layers[msg.id] = msg.items
@@ -523,7 +553,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.duBusy = false
 		m.duErr = msg.err
 		if msg.err == nil {
-			m.du, m.nets, m.duTaken = msg.du, msg.nets, m.clock()
+			m.du, m.duTaken = msg.du, m.clock()
+			if msg.nets != nil {
+				m.nets = msg.nets
+			}
 			if m.plan != nil {
 				m.plan.wait = false
 				m.replan()
@@ -691,11 +724,15 @@ func (m *Model) switchTab(t tab) tea.Cmd {
 	if !t.hasPast() && t != tabLearn {
 		m.goLive()
 	}
-	m.tab, m.help, m.layersFocus, m.plan, m.menu, m.learning = t, false, false, nil, nil, false
+	m.tab, m.help, m.layersFocus, m.mapFocus, m.plan, m.menu, m.learning = t, false, false, false, nil, nil, false
 	switch t {
 	case tabImages:
 		if m.src != nil {
 			return m.loadImages()
+		}
+	case tabNetworks:
+		if m.src != nil {
+			return m.loadNets()
 		}
 	case tabVolumes:
 		if m.src != nil && m.du == nil && !m.duBusy {
