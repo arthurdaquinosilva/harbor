@@ -29,6 +29,10 @@ func key(k string) tea.KeyMsg {
 		return tea.KeyMsg{Type: tea.KeyEnd}
 	case "backspace":
 		return tea.KeyMsg{Type: tea.KeyBackspace}
+	case "left":
+		return tea.KeyMsg{Type: tea.KeyLeft}
+	case "right":
+		return tea.KeyMsg{Type: tea.KeyRight}
 	case "down":
 		return tea.KeyMsg{Type: tea.KeyDown}
 	}
@@ -120,6 +124,9 @@ var screens = []struct{ name, keys string }{
 	{"logs", "1 l"},
 	{"logs-filter", "1 l / G E T enter"},
 	{"inspect", "1 i"},
+	{"inside", "1 n"},
+	{"inside-env", "1 n left v"},
+	{"inside-stopped", "1 end n right"},
 	{"rewind", "1 [ [ ["},
 	{"rewind-logs", "1 l [ [ [ [ [ ["},
 	{"rewind-events", "4 [ [ ["},

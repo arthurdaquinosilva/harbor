@@ -445,7 +445,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.paused || m.sampler == nil {
 			return m, m.tickCmd()
 		}
-		return m, m.sampleCmd()
+		return m, tea.Batch(m.sampleCmd(), m.readInside())
+	case insideMsg:
+		m.takeInside(msg)
+		return m, nil
+	case filesMsg:
+		m.takeFiles(msg)
+		return m, nil
 	case snapMsg:
 		m.err = msg.err
 		if msg.err == nil {
@@ -629,6 +635,9 @@ func (m *Model) addEvents(es []docker.Event) {
 func (m *Model) newEvents(es []docker.Event) []docker.Event {
 	out := es[:0:0]
 	for _, e := range es {
+		if e.Action == "top" { // harbor itself asking, every reading
+			continue
+		}
 		if e.TimeNano < m.lastEvent || (e.TimeNano == m.lastEvent && m.hasEvent(e)) {
 			continue
 		}

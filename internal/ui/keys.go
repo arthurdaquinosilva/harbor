@@ -27,6 +27,7 @@ var helpGroups = []chrome.Group{
 		{Keys: "↑↓ j k", Desc: "select"},
 		{Keys: "enter", Desc: "details: what happened, config, live usage"},
 		{Keys: "l", Desc: "logs"},
+		{Keys: "n", Desc: "inside: processes, changed files, health, environment"},
 		{Keys: "i", Desc: "inspect (the raw JSON)"},
 		{Keys: "e", Desc: "open a shell inside (docker exec -it)"},
 		{Keys: "x", Desc: "stop, or start a stopped one"},
@@ -46,7 +47,9 @@ var helpGroups = []chrome.Group{
 		{Keys: "r d", Desc: "restart · take down"},
 	}},
 	{Title: "Container details", Items: []chrome.Binding{
-		{Keys: "o l i", Desc: "overview · logs · inspect"},
+		{Keys: "o l n i", Desc: "overview · logs · inside · inspect"},
+		{Keys: "← →", Desc: "inside: the part that scrolls"},
+		{Keys: "v", Desc: "inside and inspect: show or hide secrets"},
 		{Keys: "e", Desc: "shell"},
 		{Keys: "esc", Desc: "back to the list"},
 	}},
@@ -271,6 +274,8 @@ func (m Model) containersKey(k string) (tea.Model, tea.Cmd) {
 		return m, m.openDetail(c, modeOverview)
 	case "l":
 		return m, m.openDetail(c, modeLogs)
+	case "n":
+		return m, m.openDetail(c, modeInside)
 	case "i":
 		return m, m.openDetail(c, modeInspect)
 	case "e":
@@ -379,7 +384,7 @@ func (m Model) detailKey(k string) (tea.Model, tea.Cmd) {
 	c := m.snap.Find(d.id)
 	if d.proj != "" { // a project's merged logs: no container to act on
 		switch k {
-		case "o", "l", "i", "e", "x", "r", "p", "d", "K":
+		case "o", "l", "n", "i", "e", "v", "x", "r", "p", "d", "K":
 			return m, nil
 		}
 	}
@@ -393,6 +398,13 @@ func (m Model) detailKey(k string) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "l":
 		return m, m.setMode(modeLogs)
+	case "n":
+		return m, m.setMode(modeInside)
+	case "v":
+		if d.mode == modeInside || d.mode == modeInspect {
+			d.reveal = !d.reveal
+		}
+		return m, nil
 	case "i":
 		return m, m.setMode(modeInspect)
 	case "e":
@@ -427,6 +439,8 @@ func (m Model) detailKey(k string) (tea.Model, tea.Cmd) {
 				}
 			}}
 		}
+	case modeInside:
+		return m.insideKey(k)
 	case modeInspect:
 		rows := m.inspectRows()
 		if mv, ok := listMove(k, rows); ok {

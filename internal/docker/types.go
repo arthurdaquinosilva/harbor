@@ -190,6 +190,18 @@ type Config struct {
 	Labels       map[string]string
 	ExposedPorts map[string]struct{}
 	StopSignal   string
+	Healthcheck  *Healthcheck
+}
+
+// Healthcheck is the command that decides whether a container is healthy,
+// from its image or docker run. Zero values mean Docker's defaults.
+type Healthcheck struct {
+	Test          []string // ["CMD", …], ["CMD-SHELL", "…"], or ["NONE"]
+	Interval      time.Duration
+	Timeout       time.Duration
+	StartPeriod   time.Duration
+	StartInterval time.Duration
+	Retries       int
 }
 
 // EndpointSettings is a container's address on one network.

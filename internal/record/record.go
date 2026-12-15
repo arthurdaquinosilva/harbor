@@ -65,6 +65,8 @@ const (
 	callEvent      = "event"
 	callImages     = "images"
 	callHistory    = "history"
+	callImage      = "image"
+	callNetworks   = "networks"
 	callDiskUsage  = "df"
 )
 
@@ -318,6 +320,31 @@ func (r *Recorder) History(ctx context.Context, id string) ([]docker.HistoryItem
 	return v, err
 }
 
+// InspectImage implements engine.Source. Like a container's, the values of
+// an image's environment variables are redacted.
+func (r *Recorder) InspectImage(ctx context.Context, id string) (docker.ImageJSON, error) {
+	v, err := r.Source.InspectImage(ctx, id)
+	if err == nil {
+		red := v
+		red.Config.Env = make([]string, len(v.Config.Env))
+		for i, kv := range v.Config.Env {
+			name, _, _ := strings.Cut(kv, "=")
+			red.Config.Env[i] = name + "=" + Redacted
+		}
+		r.w.add(callImage, id, red)
+	}
+	return v, err
+}
+
+// Networks implements engine.Source.
+func (r *Recorder) Networks(ctx context.Context) ([]docker.Network, error) {
+	v, err := r.Source.Networks(ctx)
+	if err == nil {
+		r.w.add(callNetworks, "", v)
+	}
+	return v, err
+}
+
 // DiskUsage implements engine.Source.
 func (r *Recorder) DiskUsage(ctx context.Context) (docker.DiskUsage, error) {
 	v, err := r.Source.DiskUsage(ctx)
@@ -328,7 +355,7 @@ func (r *Recorder) DiskUsage(ctx context.Context) (docker.DiskUsage, error) {
 }
 
 // Snapshot records what the views beyond the containers show: images,
-// each image's layers, and disk usage. The Sampler records the rest as it
+// each image's layers, networks, and disk usage. The Sampler records the rest as it
 // reads.
 func (r *Recorder) Snapshot(ctx context.Context) error {
 	is, err := r.Images(ctx)
@@ -339,6 +366,12 @@ func (r *Recorder) Snapshot(ctx context.Context) error {
 		if _, err := r.History(ctx, im.ID); err != nil && ctx.Err() != nil {
 			return err
 		}
+		if _, err := r.InspectImage(ctx, im.ID); err != nil && ctx.Err() != nil {
+			return err
+		}
+	}
+	if _, err := r.Networks(ctx); err != nil && ctx.Err() != nil {
+		return err
 	}
 	_, err = r.DiskUsage(ctx)
 	return err
@@ -669,15 +702,34 @@ func (p *Player) Events(ctx context.Context, since time.Time) (<-chan docker.Eve
 }
 
 // ErrReplay is the answer to what only a live engine can do.
-var ErrReplay = errors.New("this is a recording: logs and actions need a live engine")
+var ErrReplay = errors.New("this is a recording: logs, the inside of containers and actions need a live engine")
 
 // Logs implements engine.Source: logs are not recorded.
 func (p *Player) Logs(context.Context, string, docker.LogOptions) (engine.LogStream, error) {
 	return nil, ErrReplay
 }
 
-// Networks implements engine.Source; they are not recorded.
-func (p *Player) Networks(context.Context) ([]docker.Network, error) { return nil, ErrReplay }
+// Top implements engine.Source: processes are not recorded.
+func (p *Player) Top(context.Context, string) (docker.Processes, error) {
+	return docker.Processes{}, ErrReplay
+}
+
+// Changes implements engine.Source: changed files are not recorded.
+func (p *Player) Changes(context.Context, string) (docker.Writable, error) {
+	return docker.Writable{}, ErrReplay
+}
+
+// InspectImage implements engine.Source.
+func (p *Player) InspectImage(_ context.Context, id string) (docker.ImageJSON, error) {
+	var v docker.ImageJSON
+	return v, p.answer(key{callImage, id}, true, &v)
+}
+
+// Networks implements engine.Source.
+func (p *Player) Networks(context.Context) ([]docker.Network, error) {
+	var v []docker.Network
+	return v, p.answer(key{callNetworks, ""}, true, &v)
+}
 
 // Do implements engine.Source: a recording cannot be changed.
 func (p *Player) Do(context.Context, engine.Op) (int64, error) { return 0, ErrReplay }

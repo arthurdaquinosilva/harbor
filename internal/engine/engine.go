@@ -29,7 +29,12 @@ type Source interface {
 	Logs(ctx context.Context, id string, o docker.LogOptions) (LogStream, error)
 	Images(ctx context.Context) ([]docker.Image, error)
 	History(ctx context.Context, id string) ([]docker.HistoryItem, error)
+	InspectImage(ctx context.Context, id string) (docker.ImageJSON, error)
 	DiskUsage(ctx context.Context) (docker.DiskUsage, error)
+	// Top and Changes look inside a container: what runs in it, and what
+	// it changed on top of its image.
+	Top(ctx context.Context, id string) (docker.Processes, error)
+	Changes(ctx context.Context, id string) (docker.Writable, error)
 	Networks(ctx context.Context) ([]docker.Network, error)
 	// Do runs one operation, and returns the bytes it freed when the
 	// engine says.

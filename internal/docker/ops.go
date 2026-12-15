@@ -17,6 +17,13 @@ type Network struct {
 	Driver string
 	Scope  string
 	Labels map[string]string
+	// Internal networks have no route out of the engine's machine.
+	Internal   bool
+	EnableIPv6 bool
+	IPAM       struct {
+		Config []struct{ Subnet, Gateway string }
+	}
+	Options map[string]string
 }
 
 // Predefined reports whether the engine made the network itself; it cannot

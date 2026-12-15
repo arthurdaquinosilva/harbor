@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -122,12 +123,20 @@ func NewDemo(now func() time.Time) *Demo {
 		{demoAnon, 21 * mb, nil},
 		{"3f9a1c0d2b7e4a51b0c6e8d9f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5", 0, nil},
 	}
-	d.nets = []docker.Network{
-		{ID: "n1", Name: "bridge", Driver: "bridge", Scope: "local"}, {ID: "n2", Name: "host", Driver: "host", Scope: "local"},
-		{ID: "n3", Name: "none", Driver: "null", Scope: "local"},
-		{ID: "n4", Name: "shop_default", Driver: "bridge", Scope: "local", Labels: shop},
-		{ID: "n5", Name: "blog_default", Driver: "bridge", Scope: "local", Labels: map[string]string{LabelProject: "blog"}},
+	net := func(id, name, driver, subnet, gateway string, labels map[string]string) docker.Network {
+		n := docker.Network{ID: id, Name: name, Driver: driver, Scope: "local", Labels: labels}
+		if subnet != "" {
+			n.IPAM.Config = append(n.IPAM.Config, struct{ Subnet, Gateway string }{subnet, gateway})
+		}
+		return n
 	}
+	d.nets = []docker.Network{
+		net("n1", "bridge", "bridge", "172.17.0.0/16", "172.17.0.1", nil), net("n2", "host", "host", "", "", nil), net("n3", "none", "null", "", "", nil),
+		net("n4", "shop_default", "bridge", "172.18.0.0/16", "172.18.0.1", shop),
+		net("n5", "blog_default", "bridge", "172.19.0.0/16", "172.19.0.1", map[string]string{LabelProject: "blog"}),
+		net("n6", "shop_data", "bridge", "172.20.0.0/16", "172.20.0.1", shop),
+	}
+	d.nets[5].Internal = true // where the database is, without a way out
 	return d
 }
 
@@ -287,9 +296,6 @@ func (d *Demo) Inspect(_ context.Context, id string) (docker.ContainerJSON, []by
 	if c.state == "exited" {
 		j.State.FinishedAt, j.State.Pid = d.start.Add(-c.finished), 0
 	}
-	if c.health != "" {
-		j.State.Health = &docker.Health{Status: c.health}
-	}
 	j.HostConfig.Memory = int64(c.memLimit)
 	j.HostConfig.NanoCPUs = int64(c.cpuLimit * 1e9)
 	j.HostConfig.RestartPolicy.Name = c.policy
@@ -307,9 +313,30 @@ func (d *Demo) Inspect(_ context.Context, id string) (docker.ContainerJSON, []by
 		}
 	}
 	j.Config = docker.Config{Hostname: c.id, Image: c.image, Cmd: args, WorkingDir: "/app",
-		Env: []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "NODE_ENV=production"}}
+		Env: d.env(c)}
+	j.Config.Healthcheck, j.State.Health = d.healthOf(c, now)
 	j.Mounts = c.mounts
-	j.NetworkSettings.Networks = map[string]docker.EndpointSettings{network: {IPAddress: fmt.Sprintf("172.18.0.%d", 2+len(c.name)), Gateway: "172.18.0.1", IPPrefixLen: 16, Aliases: []string{c.name}}}
+	ip := 2 + slices.Index(d.conts, c)
+	prefix := "172.17.0"
+	if c.project != "" {
+		prefix = "172.18.0"
+	}
+	end := func(prefix string) docker.EndpointSettings {
+		return docker.EndpointSettings{IPAddress: fmt.Sprintf("%s.%d", prefix, ip), Gateway: prefix + ".1", IPPrefixLen: 16, Aliases: []string{c.name}}
+	}
+	j.NetworkSettings.Networks = map[string]docker.EndpointSettings{network: end(prefix)}
+	switch c.name {
+	case "db":
+		j.NetworkSettings.Networks = map[string]docker.EndpointSettings{"shop_data": end("172.20.0")}
+	case "api", "worker", "migrate", "importer":
+		j.NetworkSettings.Networks["shop_data"] = end("172.20.0")
+	}
+	if j.State.Pid == 0 { // addresses are given when a container starts
+		for n, e := range j.NetworkSettings.Networks {
+			e.IPAddress, e.Gateway = "", ""
+			j.NetworkSettings.Networks[n] = e
+		}
+	}
 	j.GraphDriver.Name = "overlayfs"
 	raw, _ := json.Marshal(j)
 	return j, raw, nil

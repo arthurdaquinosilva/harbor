@@ -276,7 +276,7 @@ func (m Model) timelineLayout() timelineLayout {
 	at := m.snap.Time
 	l.when = "  " + style.FG(style.C.Purple).Render("◀") + " " + style.S.Text.Render(at.Local().Format("15:04:05")) +
 		style.S.Muted.Render("  "+agoText(m.liveSnap.Time.Sub(at))+" ago")
-	l.right = strings.Join([]string{chrome.Hint("[ ]", "step"), chrome.Hint("{ }", "moments"), chrome.Hint("esc", "live")}, "   ")
+	l.right = strings.Join([]string{chrome.Hint("esc", "live"), chrome.Hint("[ ]", "step"), chrome.Hint("{ }", "moments")}, "   ")
 	if m.status != "" && m.clock().Before(m.statusUntil) {
 		c := style.C.Green
 		if m.statusErr {

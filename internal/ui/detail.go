@@ -29,6 +29,7 @@ type detailMode int
 const (
 	modeOverview detailMode = iota
 	modeLogs
+	modeInside
 	modeInspect
 )
 
@@ -55,6 +56,9 @@ type detail struct {
 	inspectErr error
 	inspOff    int
 	inspecting bool
+
+	inside *inside
+	reveal bool // show secrets in the environment
 }
 
 // logSource is one container whose log is shown.
@@ -135,6 +139,8 @@ func (m *Model) setMode(mode detailMode) tea.Cmd {
 	switch {
 	case mode == modeLogs && d.logCh == nil:
 		return m.startLogs()
+	case mode == modeInside:
+		return m.openInside()
 	case mode == modeInspect && d.inspect == nil && !d.inspecting:
 		d.inspecting = true
 		src, ctx, id := m.src, m.ctx, d.id
@@ -393,6 +399,8 @@ func (m Model) viewDetail(w, h int) string {
 	switch d.mode {
 	case modeLogs:
 		return m.viewLogs(w, h)
+	case modeInside:
+		return m.viewInside(w, h)
 	case modeInspect:
 		return m.viewInspect(w, h)
 	}
@@ -402,7 +410,7 @@ func (m Model) viewDetail(w, h int) string {
 // modeStrip names the detail's views, the current one bold, for a card's
 // info line.
 func modeStrip(cur detailMode) string {
-	names := []string{"o overview", "l logs", "i inspect"}
+	names := []string{"o overview", "l logs", "n inside", "i inspect"}
 	var parts []string
 	for i, n := range names {
 		if detailMode(i) == cur {
@@ -822,7 +830,11 @@ func (m Model) viewInspect(w, h int) string {
 		body = []string{"", style.S.Muted.Render("reading GET /containers/" + docker.ShortID(d.id) + "/json …")}
 	default:
 		end := min(len(d.inspect), d.inspOff+rows)
-		for _, l := range d.inspect[d.inspOff:end] {
+		lines := d.inspect
+		if !d.reveal {
+			lines = maskInspect(lines)
+		}
+		for _, l := range lines[d.inspOff:end] {
 			body = append(body, jsonLine(l))
 		}
 	}
