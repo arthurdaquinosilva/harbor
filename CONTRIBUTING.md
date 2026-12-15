@@ -9,11 +9,9 @@ make run              # build and start; finds your engine as the docker command
 make check            # gofmt + vet + tests: run before every commit
 ```
 
-Go 1.26 or newer (go.mod asks for the 1.27.5 toolchain, which go fetches). The UI kit,
-[tuikit](https://github.com/arthurdaquinosilva/tuikit), is a private module for now: you need read access, and Go
-must fetch it directly rather than through the public proxy. The Makefile sets this up; for plain `go` commands, run
-`go env -w GOPRIVATE=github.com/arthurdaquinosilva/*` once. To change harbor and tuikit together, check tuikit out
-next to harbor and run `go work init . ../tuikit` (go.work is not committed).
+Go 1.26 or newer (go.mod asks for the 1.27.5 toolchain, which go fetches). The UI kit is
+[tuikit](https://github.com/arthurdaquinosilva/tuikit). To change harbor and tuikit together, check tuikit out next to
+harbor and run `go work init . ../tuikit` (go.work is not committed).
 
 You need a container engine for the live tests: colima, Docker Desktop, OrbStack or Podman.
 

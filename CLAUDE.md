@@ -49,4 +49,3 @@ tuikit or a shared module if both apps need it.
 - Name the cgroup file that exists on the engine's machine (`explain.CPUFile`, `MemFile`), not always v2's.
 - Every view must fill every size in every theme (`frametest`), and mono must stay readable.
 - Docker for testing: colima is installed; it only shares $HOME with its VM.
-- tuikit is private: the Makefile sets GOPRIVATE.

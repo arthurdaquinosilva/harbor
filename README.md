@@ -15,8 +15,6 @@ harbor --demo     # a made-up engine, to look around without Docker
 harbor doctor     # how harbor finds the engine, step by step
 ```
 
-tuikit is a private module for now: you need read access to it (the Makefile sets `GOPRIVATE`).
-
 ## What it shows
 
 | View           | What you see                                                                                              |
