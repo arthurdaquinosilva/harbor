@@ -11,11 +11,43 @@ harbor shares its look with [pulse](https://github.com/arthurdaquinosilva/pulse)
 [tuikit](https://github.com/arthurdaquinosilva/tuikit).
 
 ```sh
-make run          # build and start; finds your engine as the docker command would
+harbor            # finds your engine as the docker command would
 harbor --demo     # a made-up engine, to look around without Docker
 harbor doctor     # how harbor finds the engine, step by step
 harbor --host ssh://user@server   # another machine's engine
 ```
+
+## Installing
+
+With Homebrew, on macOS or Linux:
+
+```sh
+brew tap arthurdaquinosilva/tap
+brew trust arthurdaquinosilva/tap     # Homebrew 7 asks before loading a third-party tap
+brew install harbor
+```
+
+Or download a binary from the [releases](https://github.com/arthurdaquinosilva/harbor/releases) (static, for macOS and
+Linux on Intel and ARM; `SHA256SUMS` lists their checksums).
+
+From source, with Go 1.21 or newer, which downloads the toolchain harbor asks for by itself. Build as yourself, then
+install with sudo, which only copies files:
+
+```sh
+make && sudo make install         # /usr/local/bin/harbor and its man page
+make install PREFIX=~/.local      # or without sudo, if ~/.local/bin is on your PATH
+```
+
+### Engines
+
+| Engine                                        | Tested                                                          |
+|-----------------------------------------------|-----------------------------------------------------------------|
+| Docker Engine 29 (Linux, and colima on a Mac) | Yes                                                             |
+| Docker Engine 26 on cgroup v1 (Ubuntu 20.04)  | An earlier version of harbor; not since rewind and networks     |
+| Podman 6                                      | Yes                                                             |
+| Docker Desktop, OrbStack, Rancher Desktop     | Not yet: harbor looks for their sockets, and they serve the same API |
+
+If yours does not work, `harbor doctor` says what harbor tried; please open an issue with what it prints.
 
 ## What it shows
 
@@ -126,8 +158,7 @@ harbor starts in the view, sort and grouping you left it with, unless the settin
 ## How it works
 
 The `docker` command is only a client of the Docker Engine API, which the daemon serves over a Unix socket. harbor
-speaks that API directly (`internal/docker`, no Docker SDK), so it works with Docker Engine, Docker Desktop, colima,
-OrbStack, Rancher Desktop and Podman's compatible socket. It looks for the socket where the docker command would:
+speaks that API directly (`internal/docker`, no Docker SDK), which Podman and the desktop engines serve too. It looks for the socket where the docker command would:
 `--host`, `DOCKER_HOST`, the current `docker context`, then each engine's default path.
 
 As in pulse, reading and computing are separate: a Source reads cumulative counters (the cgroup's CPU nanoseconds,
@@ -164,8 +195,7 @@ make screenshots    # regenerate docs/*.svg from the demo engine
 make fixtures       # start test containers: throttled, OOM-looping, published port, disk traffic, failed
 make live-frames    # print frames rendered from your real engine
 make fixtures-clean # remove the test containers
-make install        # the binary and man page under /usr/local (PREFIX=…)
-make dist           # static binaries for Linux and macOS, amd64 and arm64
+make dist           # static binaries for Linux and macOS, amd64 and arm64, and SHA256SUMS
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is laid out, and [SECURITY.md](SECURITY.md) for what harbor

@@ -63,4 +63,6 @@ tuikit or a shared module if both apps need it.
 - `make soak` (after `make sandbox crowd`) for what harbor costs: 150 containers took 1% of a CPU.
 - Name the cgroup file that exists on the engine's machine (`explain.CPUFile`, `MemFile`), not always v2's.
 - Every view must fill every size in every theme (`frametest`), and mono must stay readable.
+- A release: date CHANGELOG.md, tag, `make dist` from the tag, a GitHub release with dist/*, then `make formula` and
+  push the result to github.com/arthurdaquinosilva/homebrew-tap as Formula/harbor.rb.
 - Docker for testing: colima is installed; it only shares $HOME with its VM.

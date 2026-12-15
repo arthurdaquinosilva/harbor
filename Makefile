@@ -6,7 +6,7 @@ MANDIR  ?= $(PREFIX)/share/man/man1
 FUZZTIME ?= 30s
 SOAK    ?= 1m
 
-.PHONY: build run check test race fuzz test-linux test-podman podman-fixtures sandbox sandbox-podman test-sandbox crowd soak bench sandbox-clean cgroupv1-vm test-cgroupv1 frames live-frames screenshots fixtures fixtures-clean dist install uninstall clean
+.PHONY: build run check test race fuzz test-linux test-podman podman-fixtures sandbox sandbox-podman test-sandbox crowd soak bench sandbox-clean cgroupv1-vm test-cgroupv1 frames live-frames screenshots fixtures fixtures-clean dist formula install uninstall clean
 
 build:
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(BINARY) ./cmd/harbor
@@ -32,15 +32,26 @@ fuzz: ## run every fuzz target for FUZZTIME each (default 30s)
 		done; \
 	done
 
-dist: ## release binaries: static Linux amd64/arm64, and macOS for this machine's architecture
-	mkdir -p dist
-	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-linux-amd64 ./cmd/harbor
-	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-linux-arm64 ./cmd/harbor
-	GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-darwin-arm64 ./cmd/harbor
-	GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-darwin-amd64 ./cmd/harbor
+dist: ## release binaries: static Linux and macOS, amd64 and arm64, with their checksums
+	rm -rf dist && mkdir -p dist
+	@for os in linux darwin; do for arch in amd64 arm64; do \
+		echo "dist/$(BINARY)-$$os-$$arch"; \
+		GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-$$os-$$arch ./cmd/harbor || exit 1; \
+	done; done
+	cd dist && shasum -a 256 $(BINARY)-* > SHA256SUMS
 	@ls -lh dist
 
-install: build ## install the binary and man page under $(PREFIX)
+formula: ## print the Homebrew formula for VERSION (make dist first, with the tag checked out)
+	@./scripts/formula.sh $(VERSION)
+
+# install never builds as root: under sudo, go may not be on the PATH,
+# and the module cache would end up owned by root. Build with make first,
+# as yourself.
+install: ## install the binary and man page under $(PREFIX): make, then sudo make install
+	@if [ "$$(id -u)" != 0 ]; then $(MAKE) --no-print-directory build; \
+	elif [ ! -x bin/$(BINARY) ]; then \
+		echo "bin/$(BINARY) is not built: run make first, as yourself (not with sudo), then sudo make install"; exit 1; \
+	fi
 	install -d $(PREFIX)/bin $(MANDIR)
 	install -m 0755 bin/$(BINARY) $(PREFIX)/bin/$(BINARY)
 	install -m 0644 docs/harbor.1 $(MANDIR)/harbor.1

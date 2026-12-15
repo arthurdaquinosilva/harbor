@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/); below v1, minor vers
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-15
+
 The first version.
 
 ### Added
@@ -32,10 +34,10 @@ The first version.
 - `harbor record`, `harbor --record` and `harbor replay`: save what the engine answers and play it back in the UI.
   Environment variable values and build arguments are redacted in recordings, which never replace an existing file.
 - `harbor doctor`, `--debug`, `--demo`, `--host`, themes (dark, light, colorblind, mono).
-- Engines: Docker Engine (tested on colima and Linux, and on a cgroup v1 kernel) and Podman 6 (tested), whose differences harbor names: no
-  throttling counters, no memory breakdown, restarts without back-off. Docker Desktop, OrbStack and Rancher Desktop
-  through socket discovery.
-- A man page, `make install`, `make dist`.
+- Engines: Docker Engine and Podman 6, whose differences harbor names: no throttling counters, no memory breakdown,
+  restarts without back-off. harbor looks for the sockets of Docker Desktop, OrbStack and Rancher Desktop too, but has
+  not been tested with them yet.
+- Static binaries for macOS and Linux, a Homebrew formula, a man page.
 
 ### Security
 - Text from the engine (names, commands, logs, health output) is stripped of terminal escape sequences, C1
