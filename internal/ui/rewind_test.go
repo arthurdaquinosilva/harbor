@@ -135,15 +135,23 @@ func TestRewoundScreensEndThere(t *testing.T) {
 
 func TestTimelineClick(t *testing.T) {
 	m := press(demoModel(120, 36), "[").(Model)
-	l := m.timelineLayout()
+	left, right := -1, -1 // the ends of the bar
+	for x := range m.w {
+		if _, ok := m.timeline().PosAt(x, m.w); ok {
+			if left < 0 {
+				left = x
+			}
+			right = x
+		}
+	}
 	click := func(x int) Model {
 		got, _ := m.Update(tea.MouseMsg{X: x, Y: 35, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
 		return got.(Model)
 	}
-	if g := click(l.barX); g.at != m.past.first {
+	if g := click(left); g.at != m.past.first {
 		t.Errorf("the left end shows %d", g.at)
 	}
-	if g := click(l.barX + l.barW - 1); g.at != m.past.newest() {
+	if g := click(right); g.at != m.past.newest() {
 		t.Errorf("the right end shows %d", g.at)
 	}
 }

@@ -142,7 +142,7 @@ func (m Model) footer() string {
 		return layout.Spread("  "+field, hints, m.w)
 	}
 	if m.rewound() && m.timelineShown() {
-		return m.viewTimeline()
+		return m.timeline().Render(m.w)
 	}
 	var hints []string
 	switch {

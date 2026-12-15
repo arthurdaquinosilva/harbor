@@ -31,8 +31,8 @@ tuikit or a shared module if both apps need it.
   code, and no guesses: `make test-sandbox` compares its promises with a real engine.
 - `internal/record`: recordings (the engine's answers, with times; env values redacted) and `Player`, which replays
   one as a Source, streaming it so memory does not grow with its length.
-- `internal/ui`: views. `rewind.go` keeps past readings in memory; the timeline is copied from pulse, and belongs in
-  tuikit. `theme.go` says what each colour means; keep it true.
+- `internal/ui`: views. `rewind.go` keeps past readings in memory; its timeline is tuikit's `chrome.Timeline`.
+  `theme.go` says what each colour means; keep it true.
 
 ## Working here
 

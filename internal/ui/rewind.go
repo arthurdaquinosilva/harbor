@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"reflect"
 	"strings"
 	"time"
@@ -10,7 +9,7 @@ import (
 	"github.com/arthurdaquinosilva/harbor/internal/engine"
 	"github.com/arthurdaquinosilva/harbor/internal/explain"
 	"github.com/arthurdaquinosilva/tuikit/chrome"
-	"github.com/arthurdaquinosilva/tuikit/layout"
+	"github.com/arthurdaquinosilva/tuikit/format"
 	"github.com/arthurdaquinosilva/tuikit/style"
 )
 
@@ -201,7 +200,7 @@ func (m *Model) step(d int64) {
 		return
 	case to < m.past.first:
 		to = m.past.first
-		m.setStatus("harbor remembers back to here ("+agoText(m.past.span())+")", false)
+		m.setStatus("harbor remembers back to here ("+format.Elapsed(m.past.span())+")", false)
 	}
 	m.showPast(to)
 }
@@ -250,100 +249,31 @@ func (m Model) shownEvents() []docker.Event {
 	return m.events[:n]
 }
 
-// agoText is a duration as people say it: "45s", "3m 12s", "1h 05m".
-func agoText(d time.Duration) string {
-	d = d.Round(time.Second)
-	switch {
-	case d < time.Minute:
-		return fmt.Sprintf("%ds", int(d.Seconds()))
-	case d < time.Hour:
-		return fmt.Sprintf("%dm %02ds", int(d.Minutes()), int(d.Seconds())%60)
-	}
-	return fmt.Sprintf("%dh %02dm", int(d.Hours()), int(d.Minutes())%60)
-}
-
 // ------------------------------------------------------------- timeline ---
 
-// timelineLayout places the footer's parts while rewound: when, the bar,
-// then hints or the status.
-type timelineLayout struct {
-	when, right string
-	barX, barW  int
-}
-
-func (m Model) timelineLayout() timelineLayout {
-	var l timelineLayout
-	at := m.snap.Time
-	l.when = "  " + style.FG(style.C.Purple).Render("◀") + " " + style.S.Text.Render(at.Local().Format("15:04:05")) +
-		style.S.Muted.Render("  "+agoText(m.liveSnap.Time.Sub(at))+" ago")
-	l.right = strings.Join([]string{chrome.Hint("esc", "live"), chrome.Hint("[ ]", "step"), chrome.Hint("{ }", "moments")}, "   ")
+// timeline is the footer while rewound, with the moments marked as on the
+// What's happening card.
+func (m Model) timeline() chrome.Timeline {
+	p := m.past
+	t := chrome.Timeline{Time: m.snap.Time.Local(), Ago: m.liveSnap.Time.Sub(m.snap.Time), Pos: int(m.at - p.first), Len: len(p.readings),
+		Right: strings.Join([]string{chrome.Hint("esc", "live"), chrome.Hint("[ ]", "step"), chrome.Hint("{ }", "moments")}, "   ")}
 	if m.status != "" && m.clock().Before(m.statusUntil) {
 		c := style.C.Green
 		if m.statusErr {
 			c = style.C.Red
 		}
-		l.right = style.FG(c).Render(m.status)
+		t.Right = style.FG(c).Render(m.status)
 	}
-	whenW := layout.Width(l.when)
-	// The bar gets at least a third of the width; a long status is cut.
-	rightW := min(layout.Width(l.right), max(0, m.w-whenW-4-max(12, m.w/3)))
-	l.right = layout.Fit(l.right, rightW)
-	l.barX = whenW + 2
-	l.barW = max(0, m.w-l.barX-rightW-3)
-	return l
-}
-
-// cellSeq is the reading a cell of the bar stands for, and seqCell the
-// other way around.
-func (p *past) cellSeq(cell, barW int) int64 {
-	n := p.newest() - p.first
-	if barW <= 1 || n <= 0 {
-		return p.newest()
+	for _, mo := range p.moments {
+		glyph, c := levelMark(mo.level)
+		t.Marks = append(t.Marks, chrome.Mark{Pos: int(mo.seq - p.first), Glyph: glyph, Color: c, Rank: int(mo.level)})
 	}
-	return p.first + (int64(cell)*n+int64(barW-1)/2)/int64(barW-1)
-}
-
-func (p *past) seqCell(seq int64, barW int) int {
-	n := p.newest() - p.first
-	if barW <= 1 || n <= 0 {
-		return barW - 1
-	}
-	return int((seq - p.first) * int64(barW-1) / n)
-}
-
-// viewTimeline is the footer while rewound: the moment shown, then a bar
-// for all that is remembered, with the moments marked as on the What's
-// happening card and the one shown as ┃.
-func (m Model) viewTimeline() string {
-	l := m.timelineLayout()
-	level := make([]explain.Level, l.barW)
-	for _, mo := range m.past.moments {
-		if c := m.past.seqCell(mo.seq, l.barW); c >= 0 && c < l.barW {
-			level[c] = max(level[c], mo.level)
-		}
-	}
-	cur := m.past.seqCell(m.at, l.barW)
-	var b strings.Builder
-	for i := 0; i < l.barW; i++ {
-		switch {
-		case i == cur:
-			b.WriteString(style.FG(style.C.Purple).Render("┃"))
-		case level[i] >= explain.Warn:
-			glyph, c := levelMark(level[i])
-			b.WriteString(style.FG(c).Render(glyph))
-		case i < cur:
-			b.WriteString(style.S.Subtle.Render("━"))
-		default:
-			b.WriteString(style.S.Faint.Render("─"))
-		}
-	}
-	return layout.Fit(l.when+"  "+b.String()+"  "+l.right, m.w)
+	return t
 }
 
 // timelineClick moves to the moment under a click on the bar.
 func (m *Model) timelineClick(x int) {
-	l := m.timelineLayout()
-	if c := x - l.barX; c >= 0 && c < l.barW {
-		m.showPast(m.past.cellSeq(c, l.barW))
+	if pos, ok := m.timeline().PosAt(x, m.w); ok {
+		m.showPast(m.past.first + int64(pos))
 	}
 }
