@@ -30,6 +30,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -311,13 +313,38 @@ func (r *Recorder) Images(ctx context.Context) ([]docker.Image, error) {
 	return v, err
 }
 
-// History implements engine.Source.
+// History implements engine.Source. The values that build steps set are
+// redacted.
 func (r *Recorder) History(ctx context.Context, id string) ([]docker.HistoryItem, error) {
 	v, err := r.Source.History(ctx, id)
 	if err == nil {
-		r.w.add(callHistory, id, v)
+		red := slices.Clone(v)
+		for i := range red {
+			red[i].CreatedBy = redactStep(red[i].CreatedBy)
+		}
+		r.w.add(callHistory, id, red)
 	}
 	return v, err
+}
+
+var (
+	envStep = regexp.MustCompile(`(?s)^((?:/bin/sh -c #\(nop\)\s+)?(?:ENV|ARG)\s+[^=\s]+=).*$`)
+	// RUN |2 TOKEN=abc VERSION=1 /bin/sh -c make: the build arguments a
+	// step ran with. Nothing marks where a value ends but the shell.
+	buildArgs = regexp.MustCompile(`(?s)^((?:RUN )?\|\d+ ).*?(/bin/sh -c .*)?$`)
+)
+
+// redactStep takes the values out of a build step: those ENV and ARG set,
+// all of them after the first name, as values may hold spaces, and those
+// of the build arguments a RUN step ran with.
+func redactStep(s string) string {
+	if m := envStep.FindStringSubmatch(s); m != nil {
+		return m[1] + Redacted
+	}
+	if m := buildArgs.FindStringSubmatch(s); m != nil {
+		return strings.TrimSpace(m[1] + Redacted + " " + m[2])
+	}
+	return s
 }
 
 // InspectImage implements engine.Source. Like a container's, the values of
