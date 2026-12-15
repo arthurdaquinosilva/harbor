@@ -18,6 +18,12 @@ func TestOperationsAskForWhatTheyShould(t *testing.T) {
 			return
 		}
 		got = r.Method + " " + strings.TrimPrefix(r.URL.RequestURI(), "/v"+MinAPIVersion)
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/containers/json"):
+			io.WriteString(w, `[{"Names":["/db"],"NetworkSettings":{"Networks":{"used":{"NetworkID":"n2"}}}}]`)
+		case strings.HasSuffix(r.URL.Path, "/networks"):
+			io.WriteString(w, `[{"Id":"n1","Name":"idle"},{"Id":"n2","Name":"used"}]`)
+		}
 		if strings.Contains(r.URL.Path, "/prune") {
 			io.WriteString(w, `{"SpaceReclaimed":42}`)
 		}
@@ -54,16 +60,57 @@ func TestOperationsAskForWhatTheyShould(t *testing.T) {
 	}
 }
 
+// Podman removes a network containers are using: harbor must not ask.
+func TestNetworkInUseIsNotRemoved(t *testing.T) {
+	sock := fakeEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodDelete:
+			t.Error("asked to remove it")
+		case strings.HasSuffix(r.URL.Path, "/containers/json"):
+			io.WriteString(w, `[{"Names":["/db"],"NetworkSettings":{"Networks":{"shop_default":{"NetworkID":""}}}}]`)
+		case strings.HasSuffix(r.URL.Path, "/networks"):
+			io.WriteString(w, `[{"Id":"n2","Name":"shop_default"}]`)
+		}
+	}))
+	c, err := Dial(context.Background(), sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RemoveNetwork(context.Background(), "n2"); err == nil || !strings.Contains(err.Error(), "db is connected") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// Podman's disk report garbles images; its image list does not.
+func TestDiskUsageOfPodman(t *testing.T) {
+	sock := fakeEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/system/df"):
+			io.WriteString(w, `{"Images":[{"Id":"0afd","RepoTags":["3.23"],"Size":9,"SharedSize":8}]}`)
+		case strings.HasSuffix(r.URL.Path, "/images/json"):
+			io.WriteString(w, `[{"Id":"sha256:0afd","RepoTags":["docker.io/library/alpine:3.23"],"Size":9}]`)
+		}
+	}))
+	c, err := Dial(context.Background(), sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := c.DiskUsage(context.Background())
+	if err != nil || len(d.Images) != 1 || d.Images[0].Name() != "docker.io/library/alpine:3.23" || d.Images[0].SharedSize != -1 {
+		t.Errorf("%+v, %v", d.Images, err)
+	}
+}
+
 func TestReadPull(t *testing.T) {
-	var last PullProgress
+	var mid, last PullProgress
 	err := readPull(strings.NewReader(`{"status":"Pulling from library/redis","id":"8"}
 {"status":"Already exists","id":"a"}
 {"status":"Pulling fs layer","id":"b"}
 {"status":"Downloading","id":"b","progressDetail":{"current":30,"total":100}}
 {"status":"Download complete","id":"manifest"}
-`), func(p PullProgress) { last = p })
-	if err != nil || last.Done != 30 || last.Total != 100 || last.Layers != 2 || last.LayersDone != 1 {
-		t.Errorf("progress %+v, %v", last, err)
+`), func(p PullProgress) { mid, last = last, p })
+	if err != nil || mid.Done != 30 || mid.Total != 100 || mid.Layers != 2 || mid.LayersDone != 1 || last.LayersDone != 2 {
+		t.Errorf("progress %+v, then %+v, %v", mid, last, err)
 	}
 	// The engine answers 200 and then fails.
 	err = readPull(strings.NewReader(`{"status":"Pulling"}{"errorDetail":{"message":"no"},"error":"manifest unknown"}`), nil)

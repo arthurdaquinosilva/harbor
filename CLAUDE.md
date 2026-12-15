@@ -26,6 +26,8 @@ tuikit or a shared module if both apps need it.
 - `internal/engine`: Source (reads) and Sampler (rates), plus `Demo`, the made-up engine behind tests, screenshots
   and `--demo`. Keep Demo realistic: tests and docs/*.svg depend on it.
 - `internal/explain`: exit codes, OOM, restarts, events into sentences. No UI code.
+- `internal/plan`: what an operation would do, before it is done: the steps, what goes and stays, what it frees. No UI
+  code, and no guesses: `make test-sandbox` compares its promises with a real engine.
 - `internal/record`: recordings (the engine's answers, with times; env values redacted) and `Player`, which replays
   one as a Source, streaming it so memory does not grow with its length.
 - `internal/ui`: views. `theme.go` says what each colour means; keep it true.
@@ -46,6 +48,11 @@ tuikit or a shared module if both apps need it.
   `make test-linux` and `make podman-fixtures test-podman` too, and `make cgroupv1-vm test-cgroupv1` for cgroup v1.
   Tested so far: Docker Engine 29 (colima, Linux), Docker 26 on cgroup v1 (lima, Ubuntu 20.04) and Podman 6.
   Docker Desktop and OrbStack only through socket discovery.
+- Nothing is forced, and nothing goes that the preview did not list: no `force`, and no engine prune except the build
+  cache's. Where an engine does not refuse by itself (Podman, networks in use), the client checks.
+- A change to plans or operations: `make sandbox test-sandbox sandbox-clean`, then the same with `sandbox-podman`.
+  That test empties its engine, so it refuses any not named harbor-sandbox. Never prune any other engine.
+- `make soak` (after `make sandbox crowd`) for what harbor costs: 150 containers took 1% of a CPU.
 - Name the cgroup file that exists on the engine's machine (`explain.CPUFile`, `MemFile`), not always v2's.
 - Every view must fill every size in every theme (`frametest`), and mono must stay readable.
 - Docker for testing: colima is installed; it only shares $HOME with its VM.

@@ -26,6 +26,8 @@ func TestScreenshots(t *testing.T) {
 		{"containers", "harbor: containers", "1 down down down down"},
 		{"detail", "harbor: why a container keeps restarting", "1 end up up enter"},
 		{"logs", "harbor: logs", "1 l"},
+		{"project", "harbor: a compose project", "1 home"},
+		{"plan", "harbor: what will this do?", "1 home d"},
 		{"images", "harbor: image layers", "2 down down"},
 		{"volumes", "harbor: disk usage and volumes", "3"},
 		{"events", "harbor: events, explained", "4 down"},

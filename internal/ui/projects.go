@@ -175,7 +175,7 @@ func (m Model) projectCell(p *engine.Project, col widget.Column, sel bool) strin
 	case ccName:
 		return paint(sanitize(p.Name), style.S.Title)
 	case ccImage:
-		return paint("compose project", style.S.Faint)
+		return paint("compose project", style.S.Muted)
 	case ccStatus:
 		s, c := projectStatus(p)
 		return paint(s, style.FG(c))

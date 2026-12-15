@@ -15,6 +15,11 @@ The first version.
   inspect JSON; a shell inside the container.
 - Images with the bytes each layer adds and the Dockerfile step that made it; volumes and disk usage; the event
   stream, each event explained; a Learn view.
+- *What's happening*: what needs attention, in a sentence each, worst first; `w` opens the Learn page behind it.
+- Removing containers, images and volumes, and pruning, each after a preview of what goes, what stays and what it
+  frees. Nothing is forced, and deleting data for good takes `y` instead of `enter`. Pulling images; killing.
+- Compose projects: containers grouped under them, with totals and start order; stop, start, restart and take down a
+  whole project; its logs merged by time. Logs go on when a container restarts.
 - `harbor record`, `harbor --record` and `harbor replay`: save what the engine answers and play it back in the UI.
   Environment variable values are redacted in recordings.
 - `harbor doctor`, `--debug`, `--demo`, `--host`, themes (dark, light, colorblind, mono).

@@ -140,7 +140,7 @@ func TestSandbox(t *testing.T) {
 
 	// What the plans say the engine refuses, it refuses.
 	for _, im := range s.Disk.Images {
-		if im.Name() == "sandbox/app:2" {
+		if strings.HasSuffix(im.Name(), "sandbox/app:2") {
 			refused("image", RemoveImage(s, im), engine.Op{Verb: engine.Remove, Kind: engine.KindImage, ID: im.Name()})
 		}
 	}

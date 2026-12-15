@@ -71,6 +71,9 @@ func Signs(s *engine.Snapshot) []Sign {
 		case !st.Running && !st.Restarting && failedExit(st.ExitCode, st.OOMKilled) && s.Time.Sub(st.FinishedAt) < recentExit:
 			what := fmt.Sprintf("failed with exit code %d (%s)", st.ExitCode, ExitReason(st.ExitCode))
 			topic := TopicExit
+			if st.ExitCode == engineDown {
+				what = "has been down since the engine itself went down (exit code 255, most likely)"
+			}
 			if st.OOMKilled {
 				what, topic = "was killed for using all"+limit, TopicMemory
 				if limit == "" {

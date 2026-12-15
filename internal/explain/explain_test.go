@@ -11,7 +11,7 @@ import (
 
 func TestExitCodes(t *testing.T) {
 	for code, want := range map[int]string{
-		0: "normally", 1: "failed", 127: "not found", 137: "SIGKILL", 143: "SIGTERM", 139: "segmentation", 130: "SIGINT", 42: "code 42", 135: "SIGBUS",
+		0: "normally", 1: "failed", 127: "not found", 137: "SIGKILL", 143: "SIGTERM", 139: "segmentation", 130: "SIGINT", 42: "code 42", 255: "with the engine", 135: "SIGBUS",
 	} {
 		if f := Exit(code, false, 0); !strings.Contains(f.Title, want) {
 			t.Errorf("exit %d: %q lacks %q", code, f.Title, want)

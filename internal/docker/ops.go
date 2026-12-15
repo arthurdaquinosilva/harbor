@@ -72,9 +72,37 @@ func (c *Client) RemoveVolume(ctx context.Context, name string) error {
 	return c.delete(ctx, "/volumes/"+url.PathEscape(name), nil)
 }
 
-// RemoveNetwork is DELETE /networks/{id}; the engine refuses while a
-// container is connected to it.
+// RemoveNetwork is DELETE /networks/{id}. Docker refuses while a running
+// container is connected to it; Podman removes it all the same, after
+// which the container can neither stop cleanly nor start. So this looks
+// first, and refuses for both, for stopped containers too.
 func (c *Client) RemoveNetwork(ctx context.Context, id string) error {
+	ns, err := c.Networks(ctx)
+	if err != nil {
+		return err
+	}
+	var cs []struct {
+		Names           []string
+		NetworkSettings struct {
+			Networks map[string]struct{ NetworkID string }
+		}
+	}
+	if _, err := c.get(ctx, "/containers/json", url.Values{"all": {"1"}}, &cs); err != nil {
+		return err
+	}
+	name := id
+	for _, n := range ns {
+		if n.ID == id {
+			name = n.Name
+		}
+	}
+	for _, ct := range cs {
+		for n, e := range ct.NetworkSettings.Networks {
+			if (n == name || e.NetworkID == id) && len(ct.Names) > 0 {
+				return &APIError{Status: http.StatusConflict, Message: "container " + strings.TrimPrefix(ct.Names[0], "/") + " is connected to it"}
+			}
+		}
+	}
 	return c.delete(ctx, "/networks/"+url.PathEscape(id), nil)
 }
 
@@ -145,6 +173,9 @@ func readPull(r io.Reader, progress func(PullProgress)) error {
 			ProgressDetail    struct{ Current, Total int64 }
 		}
 		if err := dec.Decode(&msg); errors.Is(err, io.EOF) {
+			if progress != nil && len(layers) > 0 { // Podman does not say when a layer is complete
+				progress(PullProgress{Status: "Pull complete", Layers: len(layers), LayersDone: len(layers)})
+			}
 			return nil
 		} else if err != nil {
 			return err

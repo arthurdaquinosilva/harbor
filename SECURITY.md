@@ -15,8 +15,10 @@ you expect.
 harbor talks to a container engine, and access to its socket is root access to the engine's machine. harbor itself
 must never do more than you ask:
 
-- **Actions.** harbor starts, stops, restarts, pauses, unpauses and kills containers only on a key you press, and asks
-  for confirmation before stop, restart and kill. Anything that changes a container without that is in scope.
+- **Actions.** harbor changes the engine only on a key you press. It asks before it stops, restarts or kills a
+  container, and shows what would happen before it removes anything or acts on a compose project; deleting data for
+  good takes a key of its own. It never uses the engine's force options, and removes only what it listed. Anything
+  that changes the engine without that, or beyond what the preview listed, is in scope.
 - **Text from containers is hostile.** Container names, commands, labels, logs and health check output are chosen by
   whoever built or runs the container. Bugs where such text moves the cursor, changes colours, sets the terminal's
   title, reorders text, crashes harbor or makes it allocate without bound are in scope.

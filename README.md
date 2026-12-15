@@ -2,7 +2,8 @@
 
 A terminal UI for Docker that explains what it shows: every container's CPU, memory against its limit, CPU
 throttling, network and disk, live; logs that follow and filter; a shell inside any container; image layers with the
-Dockerfile step that made each one; and, when a container dies or keeps restarting, why.
+Dockerfile step that made each one; and, when a container dies or keeps restarting, why. Before it removes anything,
+it shows what goes, what stays, and how much disk that frees.
 
 ![Containers](docs/containers.svg)
 
@@ -19,7 +20,7 @@ harbor doctor     # how harbor finds the engine, step by step
 
 | View           | What you see                                                                                              |
 |----------------|-----------------------------------------------------------------------------------------------------------|
-| **Containers** | Every container with CPU, memory against its limit, network and disk I/O, ports and status. The selected one gets live cards: CPU (with throttling), memory, network, disk. |
+| **Containers** | Every container with CPU, memory against its limit, network and disk I/O, ports and status, under their compose project. *What's happening* says in a sentence each what needs attention, and `w` explains it. The selected container gets live cards: CPU (with throttling), memory, network, disk; a project, its totals and start order. |
 | **Details**    | `enter`: its configuration (limits, ports, mounts, PIDs inside and out) and *What happened*: the meaning of its exit code, OOM kills, crash loops, throttling, health, with its recent events. `l` logs (follow, filter, stderr marked), `i` the raw inspect JSON, `e` a shell. |
 | **Images**     | Images by size; for the selected one, its build steps in Dockerfile order with the bytes each layer adds.  |
 | **Volumes**    | What Docker stores on the engine's disk (image layers, containers, volumes, build cache) and which containers mount each volume. |
@@ -27,6 +28,23 @@ harbor doctor     # how harbor finds the engine, step by step
 | **Learn**      | Namespaces, cgroups, quotas and throttling, the OOM killer, exit codes, restart back-off, overlayfs, port publishing, and why the numbers on a Mac describe a Linux VM. |
 
 ![Why a container keeps restarting](docs/detail.svg)
+
+## Changing things
+
+`d` removes what is selected, `P` prunes what nothing uses, `p` in Images pulls, and `x`, `r`, `p` and `K` stop, start,
+restart, pause and kill containers. On a compose project's line, `x` stops, starts, restarts or takes down all of it,
+in the order its `depends_on` sets, and `l` merges its logs by time.
+
+![What removing would do](docs/plan.svg)
+
+A removal first answers *What will this do?*: each thing that goes with its size, what stays, the ports that stop
+answering, the services that depend on it, and the docker command that does the same. Then:
+
+- **Nothing is ever forced.** harbor removes exactly what it listed, one by one. Where something came into use since
+  you looked, that step is refused and nothing is lost.
+- **Deleting data for good takes another key**, `y` instead of `enter`: a volume is the only copy of what is in it.
+- **Sizes are as sure as the engine lets them be**: "at least" when images share layers with each other, "up to" when
+  the build cache may keep some. `make test-sandbox` compares each promise with what a real engine then freed.
 
 ## Recording
 
@@ -61,6 +79,8 @@ Engines serving the same API still differ: Podman reports no CPU throttling and 
 crashing containers without Docker's back-off. Older Linux hosts use cgroup v1, whose files have other names
 (`cpu.cfs_quota_us` for `cpu.max`). harbor names the engine in its header and words its explanations for it.
 
+harbor is light: watching 150 containers takes about 1% of one CPU and 5 MB of heap (`make soak`).
+
 On a Mac, the engine runs in a Linux VM: the CPU count, memory and disk harbor shows are the VM's, not the Mac's. The
 Learn view explains why.
 
@@ -73,6 +93,10 @@ make fuzz           # fuzz the log reader, sanitize and the other parsers
 make test-linux     # the suite on Linux, then live tests against the engine's default socket
 make podman-fixtures test-podman  # live tests against Podman's Docker-compatible API
 make cgroupv1-vm test-cgroupv1    # live tests on a cgroup v1 kernel, in a lima VM
+make sandbox test-sandbox   # every removal and prune, against a Docker engine of its own in a container
+make sandbox-podman test-sandbox  # the same against Podman (make sandbox-clean in between)
+make crowd soak     # what harbor costs while it watches 150 containers in the sandbox
+make bench          # how long a frame takes
 make frames         # print every screen as text, from the demo engine
 make screenshots    # regenerate docs/*.svg from the demo engine
 make fixtures       # start test containers: throttled, OOM-looping, published port, disk traffic, failed

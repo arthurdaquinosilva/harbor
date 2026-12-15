@@ -52,6 +52,10 @@ func Signal(code int) (string, bool) {
 	return "signal " + strconv.Itoa(code-128), true
 }
 
+// engineDown is the exit code the engine records for a container that was
+// running when the engine itself went down.
+const engineDown = 255
+
 // ExitReason is an exit code's meaning in a few words.
 func ExitReason(code int) string {
 	switch code {
@@ -71,6 +75,8 @@ func ExitReason(code int) string {
 		return "SIGKILL (out of memory or docker kill)"
 	case 139:
 		return "segmentation fault"
+	case engineDown:
+		return "likely stopped with the engine"
 	}
 	if sig, ok := Signal(code); ok {
 		return sig
@@ -128,6 +134,9 @@ func ExitOn(code int, oom bool, memLimit int64, cgroupVersion string) Finding {
 		return Finding{Bad, "Command not executable (exit 126)", "The command exists but could not be run: missing execute permission, or a script for another architecture or interpreter."}
 	case 127:
 		return Finding{Bad, "Command not found (exit 127)", "The image has no such executable in its PATH. Check the CMD/ENTRYPOINT and that the binary is in the image."}
+	case engineDown:
+		return Finding{Warn, "Most likely stopped with the engine (exit 255)", "When the engine comes back after its machine went down or it was killed, it did not see how the containers that were running ended, and records 255. " +
+			"Those without a restart policy (--restart unless-stopped) then stay stopped. A program can also return 255 itself (ssh does): its logs tell."}
 	}
 	if sig, ok := Signal(code); ok {
 		switch code - 128 {

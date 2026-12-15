@@ -54,6 +54,7 @@ var topics = []learn.Topic{
 		Body: []string{
 			"0 means success, and any other number below 126 is the program's own way to say it failed (usually 1). Docker itself uses 125 (could not run the container), 126 (command not executable) and 127 (command not found).",
 			"Above 128, the process was killed by a signal, and the signal's number is the code minus 128: 137 is SIGKILL (9), 143 is SIGTERM (15), 139 is SIGSEGV (11), a crash. 137 with OOMKilled true is the out-of-memory killer; 137 without it is docker kill, or docker stop after the process ignored SIGTERM for 10 seconds.",
+			"255 is what the engine records for containers that were running when it, or its machine, went down: it did not see how they ended. Several with 255 at the same moment are almost certainly that.",
 		},
 	},
 	{

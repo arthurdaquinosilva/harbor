@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -82,8 +83,22 @@ func (c *Client) DiskUsage(ctx context.Context) (DiskUsage, error) {
 		return d, err
 	}
 	defer resp.Body.Close()
-	err = json.NewDecoder(resp.Body).Decode(&d)
-	return d, err
+	if err = json.NewDecoder(resp.Body).Decode(&d); err != nil {
+		return d, err
+	}
+	// Podman's report names images by their tag alone ("3.23"), counts its
+	// intermediate ones, and gives as shared the size of the whole image.
+	// Its IDs lack the algorithm, which tells it apart. Its image list has
+	// the names; how much is shared stays unknown.
+	if len(d.Images) > 0 && !strings.Contains(d.Images[0].ID, ":") {
+		if d.Images, err = c.Images(ctx); err != nil {
+			return d, err
+		}
+		for i := range d.Images {
+			d.Images[i].SharedSize = -1
+		}
+	}
+	return d, nil
 }
 
 // Volumes is GET /volumes: names and mountpoints, without sizes.

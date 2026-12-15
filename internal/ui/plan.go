@@ -172,6 +172,8 @@ func (m Model) planTexts(textW, listW int) (text, list []string) {
 		head = style.S.Muted.Render("measuring what it would free…")
 	case n == 0 && bound != plan.AtLeast:
 		head = style.S.Big.Render("Frees nothing") + style.S.Muted.Render("  on "+machine(m.snap.Info)+"'s disk")
+	case n == 0:
+		head = style.S.Muted.Render("The engine does not say how much this frees")
 	default:
 		size := bound.Of(format.Bytes(uint64(n)))
 		head = style.S.Muted.Render("Frees ") + style.S.Big.Render(size) + style.S.Muted.Render("  on "+machine(m.snap.Info)+"'s disk")
@@ -494,6 +496,9 @@ func (m *Model) openPruneMenu() tea.Cmd {
 			frees := "measuring…"
 			if n, bound := p.Frees(); p.Measured {
 				frees = "frees " + bound.Of(format.Bytes(uint64(n)))
+				if n == 0 && bound == plan.AtLeast {
+					frees = "the engine does not say how much"
+				}
 			}
 			it.Desc = frees + " · " + p.Command
 			out = append(out, it)

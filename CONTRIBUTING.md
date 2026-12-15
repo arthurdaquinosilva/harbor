@@ -21,6 +21,8 @@ You need a container engine for the live tests: colima, Docker Desktop, OrbStack
 - `internal/engine`: `Source` (reads) and `Sampler` (computes rates from cumulative counters), plus `Demo`, the
   made-up engine behind tests, screenshots and `--demo`.
 - `internal/explain`: exit codes, OOM kills, restarts and events into sentences. No UI code.
+- `internal/plan`: what an operation would do, before it is done. `make sandbox test-sandbox` compares it with a real
+  engine; `sandbox-podman` does with Podman.
 - `internal/record`: recordings, and the `Player` that replays one as a `Source`.
 - `internal/ui`: the views, built from tuikit. `theme.go` says what each colour means.
 

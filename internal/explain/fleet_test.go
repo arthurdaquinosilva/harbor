@@ -45,6 +45,7 @@ func TestSigns(t *testing.T) {
 		}, "looping keeps crashing: 14 restarts so far (the kernel kills it for using all of its 64.0 MiB limit).", Bad},
 		{"recovered", func(c *engine.Container) { c.Inspect.RestartCount = 14 }, "", 0},
 		{"failed", stopped(1, time.Minute), "failed failed with exit code 1", Warn},
+		{"left", stopped(255, time.Minute), "left has been down since the engine itself went down (exit code 255, most likely) 1m ago.", Warn},
 		{"old", stopped(1, 2*time.Hour), "", 0},
 		{"stopped", stopped(143, time.Minute), "", 0},
 		{"killed", stopped(137, time.Minute), "", 0},

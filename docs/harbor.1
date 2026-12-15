@@ -1,4 +1,4 @@
-.TH HARBOR 1 2026-12-11 "harbor" "User Commands"
+.TH HARBOR 1 2026-12-15 "harbor" "User Commands"
 .SH NAME
 harbor \- a terminal UI for Docker that explains what it shows
 .SH SYNOPSIS
@@ -21,6 +21,9 @@ and explains them: CPU against its quota and how often the kernel
 throttled it, memory against its limit, network and disk traffic, why a
 container exited, was killed for running out of memory, or keeps
 restarting, and which Dockerfile step made each image layer.
+It groups containers by compose project, and can stop, start, restart,
+pause, kill and remove them, pull and remove images, remove volumes and
+prune what nothing uses.
 .PP
 It speaks the Docker Engine API over the engine's Unix socket, so it works
 with Docker Engine, Docker Desktop, colima, OrbStack, Rancher Desktop and
@@ -125,8 +128,12 @@ The current docker context, whose endpoint harbor uses.
 an unreadable recording), 2 for a mistake on the command line.
 .SH SECURITY
 Access to the engine's socket is root access to the engine's machine.
-harbor starts, stops, restarts, pauses and kills containers only when you
-ask, and asks again before it stops, restarts or kills one.
+harbor changes the engine only when you ask.
+It asks again before it stops, restarts or kills a container, and shows
+what would happen before it removes anything or acts on a whole project.
+It never forces a removal, and deleting data for good takes
+.B y
+instead of enter.
 Recordings contain container names, commands, labels, mounts and image
 names as the engine reports them; the values of environment variables are
 replaced by (redacted), as they often hold passwords and tokens.

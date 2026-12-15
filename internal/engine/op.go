@@ -33,8 +33,9 @@ const (
 )
 
 // Op is one change harbor asks the engine to make. None is ever forced:
-// when something came into use after harbor looked, the engine refuses, so
-// an operation does what its preview said or nothing.
+// when something came into use after harbor looked, the engine refuses (or
+// for a network, the client), so an operation does what its preview said
+// or nothing.
 type Op struct {
 	Verb Verb
 	Kind Kind
