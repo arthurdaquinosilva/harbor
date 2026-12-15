@@ -14,6 +14,7 @@ var helpGroups = []chrome.Group{
 	{Title: "General", Items: []chrome.Binding{
 		{Keys: "1 – 6", Desc: "Containers · Images · Volumes · Networks · Events · Learn"},
 		{Keys: "tab", Desc: "next view"},
+		{Keys: "ctrl+p", Desc: "find a command or a container by name"},
 		{Keys: "w", Desc: "why: the Learn page about what is on screen"},
 		{Keys: "P", Desc: "prune: what nothing uses, and what it would free"},
 		{Keys: "space", Desc: "pause or resume readings (or a replay)"},
@@ -58,6 +59,11 @@ var helpGroups = []chrome.Group{
 		{Keys: "f G", Desc: "follow new lines"},
 		{Keys: "g", Desc: "oldest line"},
 		{Keys: "/", Desc: "show only lines containing text"},
+		{Keys: "s", Desc: "search: keep every line, go to the matches"},
+		{Keys: "n N", Desc: "next match below · above, while searching"},
+		{Keys: "t", Desc: "timestamps: time, date and milliseconds, none"},
+		{Keys: "S", Desc: "save the lines to a file"},
+		{Keys: "y", Desc: "copy the lines on screen"},
 	}},
 	{Title: "Images", Items: []chrome.Binding{
 		{Keys: "↑↓", Desc: "select an image"},
@@ -115,6 +121,14 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	if m.palette != nil {
+		return m.paletteKey(msg)
+	}
+	if k == "ctrl+p" {
+		m.palette = &palette{}
+		return m, nil
+	}
+
 	switch k {
 	case "q":
 		m.quit()
@@ -139,6 +153,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.plan = nil
 		case m.rewound():
 			m.goLive()
+		case m.detail != nil && m.detail.mode == modeLogs && m.detail.search != nil:
+			m.detail.search = nil
 		case m.detail != nil:
 			m.closeDetail()
 		case m.layersFocus:
@@ -373,8 +389,7 @@ func (m Model) eventsKey(k string) (tea.Model, tea.Cmd) {
 			e := evs[m.eventCur.Pos]
 			if c := m.snap.Find(e.Actor.ID); c != nil && e.Type == "container" {
 				m.tab, m.selID = tabContainers, c.ID
-				m.folded = maps.Clone(m.folded)
-				delete(m.folded, engine.ProjectOf(c))
+				m.unfold(engine.ProjectOf(c))
 				m.rebuildRows()
 				return m, m.openDetail(c, modeOverview)
 			}
@@ -384,9 +399,20 @@ func (m Model) eventsKey(k string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// unfold shows a project's containers.
+func (m *Model) unfold(project string) {
+	m.folded = maps.Clone(m.folded) // Update works on a copy of the model: leave the original's alone
+	delete(m.folded, project)
+}
+
 func (m Model) detailKey(k string) (tea.Model, tea.Cmd) {
 	d := m.detail
 	c := m.snap.Find(d.id)
+	if d.mode == modeLogs {
+		if cmd, ok := m.logToolKey(k); ok {
+			return m, cmd
+		}
+	}
 	if d.proj != "" { // a project's merged logs: no container to act on
 		switch k {
 		case "o", "l", "n", "i", "e", "v", "x", "r", "p", "d", "K":
@@ -474,7 +500,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if m.plan != nil || m.menu != nil || m.learning {
+	if m.plan != nil || m.menu != nil || m.learning || m.palette != nil {
 		return m, nil
 	}
 	// Clicking a container's row selects it; clicking it again opens it.

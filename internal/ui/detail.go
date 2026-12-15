@@ -51,6 +51,8 @@ type detail struct {
 	follow    bool
 	logOff    int // lines scrolled up from the newest, when not following
 	logFilter string
+	logSeq    int64 // numbers the lines, to find one again after older ones go
+	search    *logSearch
 
 	inspect    []string // pretty JSON, one line each
 	inspectErr error
@@ -75,6 +77,7 @@ type logSource struct {
 type logEntry struct {
 	docker.LogLine
 	from *logSource
+	seq  int64
 }
 
 // logItem is a line from a source, or with done, the end of its stream.
@@ -317,13 +320,17 @@ func (m *Model) addLogs(items []logItem) {
 		if k := len(d.logs); k > 0 && it.line.Time.Before(d.logs[k-1].Time) {
 			sorted = false
 		}
-		d.logs = append(d.logs, logEntry{it.line, it.from})
-		n++
+		d.logSeq++
+		e := logEntry{it.line, it.from, d.logSeq}
+		d.logs = append(d.logs, e)
+		if d.passes(e) {
+			n++
+		}
 	}
 	if !sorted && len(d.sources) > 1 { // streams arrive side by side
 		sort.SliceStable(d.logs, func(i, j int) bool { return d.logs[i].Time.Before(d.logs[j].Time) })
 	}
-	if !d.follow && d.logFilter == "" {
+	if !d.follow {
 		d.logOff += n // keep the same lines in view
 	}
 	if over := len(d.logs) - maxLogLines; over > 0 {
@@ -335,14 +342,22 @@ func (d *detail) filtered() []logEntry {
 	if d.logFilter == "" {
 		return d.logs
 	}
-	f := strings.ToLower(d.logFilter)
 	var out []logEntry
 	for _, l := range d.logs {
-		if strings.Contains(strings.ToLower(l.Text), f) || (d.proj != "" && strings.Contains(strings.ToLower(l.from.name), f)) {
+		if d.passes(l) {
 			out = append(out, l)
 		}
 	}
 	return out
+}
+
+// passes reports whether the filter lets l by.
+func (d *detail) passes(l logEntry) bool {
+	if d.logFilter == "" {
+		return true
+	}
+	f := strings.ToLower(d.logFilter)
+	return strings.Contains(strings.ToLower(l.Text), f) || (d.proj != "" && strings.Contains(strings.ToLower(l.from.name), f))
 }
 
 // scrollLogs moves up (positive up) through the log, following again on
@@ -678,9 +693,9 @@ func (m Model) viewLogs(w, h int) string {
 		end = m.logEnd(lines)
 	}
 	start := max(0, end-rows)
-	timeW := 8
+	stamp := m.stamp
 	if inner < 60 {
-		timeW = 0
+		stamp = stampNone
 	}
 	nameW := 0
 	names := map[*logSource]string{}
@@ -694,15 +709,17 @@ func (m Model) viewLogs(w, h int) string {
 	}
 	body := make([]string, 0, rows)
 	for _, l := range lines[start:max(start, end)] {
-		gutter := " "
-		if l.Stream == docker.Stderr {
-			gutter = style.FG(style.C.Red).Render("▌")
+		t := stamp.format(l.Time)
+		if t != "" {
+			t = style.S.Faint.Render(t) + "  "
 		}
-		t := ""
-		if timeW > 0 {
-			t = style.S.Faint.Render(l.Time.Local().Format("15:04:05")) + "  "
+		text := sanitize(l.Text)
+		if d.search != nil {
+			text = d.search.highlight(text, l.seq == d.search.at)
+		} else {
+			text = style.S.Text.Render(text)
 		}
-		body = append(body, gutter+" "+t+names[l.from]+style.S.Text.Render(sanitize(l.Text)))
+		body = append(body, gutter(l)+" "+t+names[l.from]+text)
 	}
 	if len(lines) > 0 && end == 0 {
 		body = append(body, "", style.S.Muted.Render("  it had written nothing by then that harbor has: the oldest line here is from "+lines[0].Time.Local().Format("15:04:05")))
@@ -721,6 +738,14 @@ func (m Model) viewLogs(w, h int) string {
 	}
 
 	var info []string
+	if s := d.search; s != nil {
+		hits, cur := s.hits(m.shownLog())
+		found := fmt.Sprintf(" %d of %d", cur+1, len(hits))
+		if len(hits) == 0 {
+			found = " not found"
+		}
+		info = append(info, style.FG(style.C.Yellow).Render(sanitize(s.text))+style.S.Muted.Render(found))
+	}
 	switch {
 	case m.rewound() && d.follow:
 		info = append(info, style.FG(style.C.Purple).Render("◀")+style.S.Muted.Render(" up to "+m.snap.Time.Local().Format("15:04:05")))
@@ -737,7 +762,7 @@ func (m Model) viewLogs(w, h int) string {
 	}
 	if d.proj != "" {
 		info = append(info, style.S.Muted.Render(fmt.Sprintf("%d containers", len(d.sources))))
-	} else {
+	} else if w >= 100 { // the state and what is found come first
 		info = append(info, modeStrip(modeLogs))
 	}
 	return widget.Card(sanitize(d.name)+" logs", strings.Join(info, sep()), body, w, h, true)

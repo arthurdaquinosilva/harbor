@@ -13,8 +13,10 @@ import (
 	"io"
 	"log"
 	"os"
+	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -399,7 +401,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		progOpts = append(progOpts, tea.WithMouseCellMotion())
 	}
 	var report string
-	last, err := tea.NewProgram(guarded{ui.New(opts), &report}, progOpts...).Run()
+	prog := tea.NewProgram(guarded{ui.New(opts), &report}, progOpts...)
+	hup := make(chan os.Signal, 1) // the terminal was closed: end as q does
+	signal.Notify(hup, syscall.SIGHUP)
+	defer signal.Stop(hup)
+	go func() {
+		<-hup
+		prog.Quit()
+	}()
+	last, err := prog.Run()
 	if err != nil {
 		fmt.Fprintln(stderr, "harbor:", err)
 		if report != "" {

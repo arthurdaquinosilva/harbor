@@ -161,6 +161,8 @@ type Model struct {
 	menu     *menu
 	job      *job
 	pull     *pull
+	palette  *palette
+	stamp    logStamp
 
 	// Images tab.
 	images      []docker.Image
@@ -739,6 +741,7 @@ func (m *Model) switchTab(t tab) tea.Cmd {
 		m.goLive()
 	}
 	m.tab, m.help, m.layersFocus, m.mapFocus, m.plan, m.menu, m.learning = t, false, false, false, nil, nil, false
+	m.palette = nil
 	return m.loadTab()
 }
 

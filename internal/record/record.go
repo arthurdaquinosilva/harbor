@@ -91,9 +91,11 @@ type Writer struct {
 	now func() time.Time
 }
 
-// Create starts a recording at path, replacing any file there.
+// Create starts a recording at path, where there must be no file yet.
 func Create(path string, h Header) (*Writer, error) {
-	f, err := os.Create(path)
+	// For its owner only, and never over another recording: the incident
+	// it holds cannot be recorded again.
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return nil, err
 	}

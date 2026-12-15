@@ -95,8 +95,12 @@ func (s *Snapshot) Find(id string) *Container {
 }
 
 // OnNetwork lists the containers on a network, sorted by name, stopped
-// ones included: they return to it when they start.
+// ones included: they return to it when they start. Before the first
+// reading, when s is nil, there are none.
 func (s *Snapshot) OnNetwork(name string) []*Container {
+	if s == nil {
+		return nil
+	}
 	var out []*Container
 	for _, c := range s.Containers {
 		if c.Inspect == nil {

@@ -18,6 +18,8 @@ func (m Model) View() string {
 	switch {
 	case m.w < chrome.MinWidth || m.h < chrome.MinHeight:
 		// chrome.Screen asks for a bigger terminal.
+	case m.palette != nil:
+		body = m.viewPalette(bw, bh)
 	case m.help:
 		body = chrome.HelpScrolled(style.S.Muted.Render("harbor "+m.version), helpGroups, helpNote, bw, bh, m.helpOff)
 	case m.tab == tabLearn || m.learning:
@@ -61,7 +63,7 @@ var helpNote = []string{
 func (m Model) header() chrome.Header {
 	active := int(m.tab)
 	switch {
-	case m.help:
+	case m.help, m.palette != nil:
 		active = -1
 	case m.learning:
 		active = int(tabLearn)
@@ -119,7 +121,7 @@ func goArch(a string) string {
 
 // timelineShown reports whether the footer is the timeline while rewound.
 func (m Model) timelineShown() bool {
-	return m.question == nil && m.input == nil && !m.help && !m.learning && m.menu == nil && m.plan == nil && m.tab != tabLearn
+	return m.question == nil && m.input == nil && m.palette == nil && !m.help && !m.learning && m.menu == nil && m.plan == nil && m.tab != tabLearn
 }
 
 func (m Model) footer() string {
@@ -128,9 +130,14 @@ func (m Model) footer() string {
 	}
 	if in := m.input; in != nil {
 		if in.done != nil {
-			return chrome.Prompt(in.label, style.S.Text.Render(sanitize(in.text))+style.FG(style.C.Accent).Render("▏"), m.w)
+			text := tailFit(sanitize(in.text), m.w-layout.Width(in.label)-42) // what Prompt adds
+			return chrome.Prompt(in.label, style.S.Text.Render(text)+style.FG(style.C.Accent).Render("▏"), m.w)
 		}
-		field := style.S.Key.Render("/") + " " + style.S.Text.Render(in.text) + style.FG(style.C.Accent).Render("▏")
+		lead := "/"
+		if in.label != "filter" {
+			lead = in.label
+		}
+		field := style.S.Key.Render(lead) + " " + style.S.Text.Render(in.text) + style.FG(style.C.Accent).Render("▏")
 		hints := chrome.Hint("enter", "apply") + "    " + chrome.Hint("esc", "clear") + "  "
 		return layout.Spread("  "+field, hints, m.w)
 	}
@@ -139,6 +146,8 @@ func (m Model) footer() string {
 	}
 	var hints []string
 	switch {
+	case m.palette != nil:
+		hints = []string{chrome.Hint("↑↓", "choose"), chrome.Hint("enter", "do it"), chrome.Hint("esc", "close")}
 	case m.help:
 		hints = []string{chrome.Hint("↑↓", "scroll"), chrome.Hint("esc", "close")}
 	case m.learning:
@@ -149,13 +158,16 @@ func (m Model) footer() string {
 		hints = []string{chrome.Hint("↑↓", "select"), chrome.Hint("enter", "see what it would do"), chrome.Hint("esc", "cancel"), chrome.Hint("q", "quit")}
 	case m.plan != nil:
 		hints = m.planHints()
+	case m.detail != nil && m.detail.mode == modeLogs && m.detail.search != nil:
+		hints = []string{chrome.Hint("n", "next below"), chrome.Hint("N", "above"), chrome.Hint("s", "search"), chrome.Hint("f", "follow"),
+			chrome.Hint("esc", "end the search"), chrome.Hint("q", "quit")}
 	case m.detail != nil && m.detail.proj != "":
-		hints = []string{chrome.Hint("↑↓", "scroll"), chrome.Hint("f", "follow"), chrome.Hint("/", "filter"), chrome.Hint("esc", "back"), chrome.Hint("q", "quit")}
+		hints = []string{chrome.Hint("↑↓", "scroll"), chrome.Hint("f", "follow"), chrome.Hint("/", "filter"), chrome.Hint("s", "search"), chrome.Hint("S", "save"), chrome.Hint("esc", "back"), chrome.Hint("q", "quit")}
 	case m.detail != nil:
 		switch m.detail.mode {
 		case modeLogs:
 			hints = []string{chrome.Hint("↑↓", "scroll"), chrome.Hint("f", "follow"), chrome.Hint("/", "filter"),
-				chrome.Hint("o", "overview"), chrome.Hint("e", "shell"), chrome.Hint("esc", "back"), chrome.Hint("q", "quit")}
+				chrome.Hint("s", "search"), chrome.Hint("S", "save"), chrome.Hint("esc", "back"), chrome.Hint("q", "quit")}
 		case modeInside:
 			hints = []string{chrome.Hint("←→", "part"), chrome.Hint("↑↓", "scroll"), chrome.Hint("v", "secrets"), chrome.Hint("o", "overview"),
 				chrome.Hint("l", "logs"), chrome.Hint("esc", "back"), chrome.Hint("q", "quit")}
@@ -216,6 +228,18 @@ func (m Model) footer() string {
 		right = style.S.Muted.Render("filter ") + style.FG(style.C.Yellow).Render(m.eventsFilt)
 	}
 	return chrome.Footer(hints, right, m.w)
+}
+
+// tailFit keeps the end of s, where one types, when it is wider than w.
+func tailFit(s string, w int) string {
+	if layout.Width(s) <= w {
+		return s
+	}
+	r := []rune(s)
+	for len(r) > 0 && layout.Width(string(r)) >= w {
+		r = r[1:]
+	}
+	return "…" + string(r)
 }
 
 // viewDisconnected says why there is no engine and what would fix it.

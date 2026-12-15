@@ -21,8 +21,9 @@ tuikit or a shared module if both apps need it.
 
 ## Layout
 
-- `internal/docker`: the Engine API client (socket discovery, logs demultiplexing, exec over a hijacked connection).
-  Types hold only the fields harbor uses.
+- `internal/docker`: the Engine API client (socket discovery, logs demultiplexing, exec over a hijacked connection,
+  `ssh.go`: another machine's engine through the user's own ssh). Types hold only the fields harbor uses.
+- `internal/config`: the settings file and the remembered session, as in pulse.
 - `internal/engine`: Source (reads) and Sampler (rates), plus `Demo`, the made-up engine behind tests, screenshots
   and `--demo`. Keep Demo realistic: tests and docs/*.svg depend on it.
 - `internal/explain`: exit codes, OOM, restarts, events into sentences. No UI code.
@@ -42,6 +43,10 @@ tuikit or a shared module if both apps need it.
   digests as tags): check both.
 - Environment values are shown through `explain.MaskEnv`, and recorded only redacted, wherever they come from: inspect,
   an image's config, or its history (`ENV`, build arguments).
+- A view's answer can arrive before the first reading (a remembered tab loads at startup): `m.snap` may be nil in
+  message handlers. `TestStartInEveryView` covers each tab.
+- A new flag goes in the man page and all three completions; a new key in `helpGroups` and the palette's `commands`.
+- An address the user chose on another machine never falls back to a local engine.
 - Text from the engine (names, commands, logs, health output) goes through `sanitize` before it is drawn. Treat it
   as hostile; `make fuzz` runs the fuzz targets.
 - Cards cut lines that are too long, so `frametest` cannot see text laid out wider than its card: compare

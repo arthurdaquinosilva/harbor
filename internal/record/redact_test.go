@@ -1,6 +1,10 @@
 package record
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestRedactStep(t *testing.T) {
 	for in, want := range map[string]string{
@@ -18,5 +22,20 @@ func TestRedactStep(t *testing.T) {
 		if got := redactStep(in); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestCreateKeepsOldRecordings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "r.harbor")
+	w, err := Create(path, Header{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v", fi.Mode())
+	}
+	if _, err := Create(path, Header{}); !os.IsExist(err) {
+		t.Errorf("recorded over it: %v", err)
 	}
 }

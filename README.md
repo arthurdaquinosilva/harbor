@@ -14,6 +14,7 @@ harbor shares its look with [pulse](https://github.com/arthurdaquinosilva/pulse)
 make run          # build and start; finds your engine as the docker command would
 harbor --demo     # a made-up engine, to look around without Docker
 harbor doctor     # how harbor finds the engine, step by step
+harbor --host ssh://user@server   # another machine's engine
 ```
 
 ## What it shows
@@ -29,6 +30,19 @@ harbor doctor     # how harbor finds the engine, step by step
 | **Learn**      | Namespaces, cgroups, quotas and throttling, the OOM killer, exit codes, restart back-off, overlayfs, networks, port publishing, and why the numbers on a Mac describe a Linux VM. |
 
 ![Why a container keeps restarting](docs/detail.svg)
+
+`ctrl+p` finds any command by name, and any container or project: type `logs save`, or part of a container's name.
+
+![The command palette](docs/palette.svg)
+
+## Logs
+
+`l` follows a container's log, or on a project's line, all of its containers' merged by time. `/` keeps only the lines
+with some text; `s` searches instead, keeping what is around each match, and `n` and `N` go from one to the next. `t`
+changes the timestamps, `S` saves the lines to a new file, and `y` copies the ones on screen. harbor holds the newest
+5000 lines, which is what these work on.
+
+![Searching a log](docs/search.svg)
 
 ## Looking inside
 
@@ -87,6 +101,27 @@ A recording keeps what the engine answered, with the time it answered (container
 networks, disk usage), gzip-compressed: about 10 MB an hour for a dozen containers at the default interval. A replay feeds the
 same views and explanations as a live engine, at the recorded times. Logs, processes and changed files are not recorded, and a replay cannot start
 or stop anything. A recording cut short (harbor killed, the machine crashed) plays back up to its last answer.
+
+## Engines on other machines
+
+`--host ssh://user@server` (or `DOCKER_HOST`, or a docker context with such an address) watches another machine's
+engine. harbor runs your own `ssh` once and carries everything over that connection, so `~/.ssh/config`, your keys and
+known hosts apply, and the other machine needs nothing but its engine. ssh cannot ask questions inside harbor: use a
+key, in `ssh-agent` if it has a passphrase, and connect once by hand to accept the host's key. For an engine whose
+socket is elsewhere, add its path: `ssh://user@server/run/podman/podman.sock`.
+
+When the engine you chose is on another machine and does not answer, harbor says so, and does not look for one on yours.
+
+## Settings
+
+```sh
+harbor config --init                 # ~/.config/harbor/config.toml, with every setting explained
+eval "$(harbor completion bash)"     # in ~/.bashrc; also zsh and fish
+```
+
+harbor starts in the view, sort and grouping you left it with, unless the settings file or a flag says otherwise
+(`--no-state` ignores both the last session and this one). If it ever crashes, it leaves a report under
+`~/.local/state/harbor` and says where; nothing is sent anywhere.
 
 ## How it works
 

@@ -89,7 +89,7 @@ func (m Model) mapOverflow() int {
 	bw, bh := m.bodySize()
 	_, _, _, mw, mh := m.networksLayout(bw, bh)
 	n, ok := m.selectedNetwork()
-	if !ok {
+	if !ok || m.snap == nil {
 		return 0
 	}
 	return max(0, len(m.mapLines(n, widget.CardInner(mw)))-widget.CardBody(mh))

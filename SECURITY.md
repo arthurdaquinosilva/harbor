@@ -27,6 +27,11 @@ must never do more than you ask:
   anyway is in scope.
 - **Secrets on screen.** Environment values that look like secrets are hidden until `v`. This is a guess from their
   names, against someone looking over your shoulder, not a protection from anyone who can use the engine.
+- **Engines over SSH.** harbor runs your `ssh` with the address you gave, never anything it could read as an option,
+  and reaches the remote engine through a socket in a directory only you can open. Other users of your machine
+  reaching the remote engine through harbor, or harbor acting on an engine other than the one you chose, is in scope.
+- **Files harbor writes** (saved logs, recordings, crash reports, the session) are readable only by you and never
+  replace an existing file you named. Saved logs are stripped of escape sequences, but not of secrets a program logged.
 - **The shell** (`e`) runs `sh` in the container with your terminal attached; harbor must restore your terminal
   whatever the shell does.
 

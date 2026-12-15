@@ -28,6 +28,8 @@ func TestScreenshots(t *testing.T) {
 		{"logs", "harbor: logs", "1 l"},
 		{"project", "harbor: a compose project", "1 home"},
 		{"plan", "harbor: what will this do?", "1 home d"},
+		{"search", "harbor: searching a log", "1 l s c h e c k o u t enter N"},
+		{"palette", "harbor: commands", "1 ctrl+p l o g"},
 		{"inside", "harbor: inside a container", "1 n"},
 		{"rewind", "harbor: rewind", "1 [ [ [ [ [ [ [ ["},
 		{"images", "harbor: image layers", "2 down down"},

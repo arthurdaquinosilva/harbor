@@ -33,6 +33,10 @@ func key(k string) tea.KeyMsg {
 		return tea.KeyMsg{Type: tea.KeyLeft}
 	case "right":
 		return tea.KeyMsg{Type: tea.KeyRight}
+	case "up":
+		return tea.KeyMsg{Type: tea.KeyUp}
+	case "ctrl+p":
+		return tea.KeyMsg{Type: tea.KeyCtrlP}
 	case "down":
 		return tea.KeyMsg{Type: tea.KeyDown}
 	}
@@ -126,6 +130,12 @@ var screens = []struct{ name, keys string }{
 	{"detail-oom", "1 end up up enter"},
 	{"logs", "1 l"},
 	{"logs-filter", "1 l / G E T enter"},
+	{"logs-search", "1 l s G E T enter N"},
+	{"logs-stamps", "1 l t"},
+	{"logs-save", "1 l S"},
+	{"palette", "ctrl+p"},
+	{"palette-find", "ctrl+p l o g"},
+	{"palette-none", "ctrl+p z z z"},
 	{"inspect", "1 i"},
 	{"inside", "1 n"},
 	{"inside-env", "1 n left v"},
