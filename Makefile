@@ -6,7 +6,7 @@ MANDIR  ?= $(PREFIX)/share/man/man1
 FUZZTIME ?= 30s
 SOAK    ?= 1m
 
-.PHONY: build run check test race fuzz test-linux test-podman podman-fixtures sandbox sandbox-podman test-sandbox crowd soak bench sandbox-clean cgroupv1-vm test-cgroupv1 frames live-frames screenshots fixtures fixtures-clean dist formula install uninstall clean
+.PHONY: build run check test race fuzz test-linux test-podman podman-fixtures sandbox sandbox-podman test-sandbox crowd soak bench sandbox-clean cgroupv1-vm test-cgroupv1 frames live-frames screenshots fixtures fixtures-clean dist formula tap install uninstall clean
 
 build:
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(BINARY) ./cmd/harbor
@@ -43,6 +43,9 @@ dist: ## release binaries: static Linux and macOS, amd64 and arm64, with their c
 
 formula: ## print the Homebrew formula for VERSION (make dist first, with the tag checked out)
 	@./scripts/formula.sh $(VERSION)
+
+tap: ## point the Homebrew formula at VERSION, once its release is published (with the tag checked out)
+	./scripts/tap.sh $(VERSION)
 
 # install never builds as root: under sudo, go may not be on the PATH,
 # and the module cache would end up owned by root. Build with make first,

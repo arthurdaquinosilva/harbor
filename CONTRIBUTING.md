@@ -45,3 +45,12 @@ You need a container engine for the live tests: colima, Docker Desktop, OrbStack
 
 `make check race` pass, the live tests pass on at least one engine, the changelog says what changed for users, and
 the screenshots are regenerated if a view changed.
+
+## Releasing
+
+1. Run `make check race`, the live tests and `make screenshots`. In CHANGELOG.md, move what is under *Unreleased* to
+   `## [X.Y.Z] - date`. Commit, push, and wait for CI to pass.
+2. `git tag -a vX.Y.Z -m "harbor vX.Y.Z" && git push origin vX.Y.Z`. The release workflow tests and builds that tag, and
+   publishes the binaries with that changelog section as the notes. It publishes nothing if a step fails.
+3. Once the release is there, `make tap` with the tag checked out: it points the Homebrew formula at the release and
+   pushes it. It needs `gh`, logged in, and write access to the tap.

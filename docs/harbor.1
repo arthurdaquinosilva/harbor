@@ -9,6 +9,9 @@ harbor \- a terminal UI for Docker that explains what it shows
 .RB [ \-\-host
 .IR socket ]
 .br
+.B harbor why
+.RI [ flags "] [" name ]
+.br
 .B harbor record
 .RI [ flags ] " file"
 .br
@@ -107,6 +110,19 @@ Look for the engine as harbor would, explain each step (each socket tried
 and why it failed), then describe the engine and its machine, and time a
 stats request.
 Exits 1 when no engine answers.
+.TP
+.BI "harbor why " name
+Say why a container died, keeps restarting or is slow: what harbor's details
+view says, with its last events and log lines.
+.I name
+is its name or the start of its ID.
+Without one, say what needs attention across all containers.
+Exits 0 when nothing is wrong, 1 when something is, and 2 when it cannot
+tell.
+Flags:
+.B \-\-host
+and
+.BR \-\-demo .
 .TP
 .BI "harbor record " file
 Read the engine every interval, without the UI, and save every answer with

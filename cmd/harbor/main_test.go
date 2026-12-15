@@ -200,7 +200,7 @@ func TestManPageDocumentsEveryFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"--help"}, {"record", "--help"}, {"replay", "--help"}, {"doctor", "--help"}, {"config", "--help"}} {
+	for _, args := range [][]string{{"--help"}, {"record", "--help"}, {"replay", "--help"}, {"doctor", "--help"}, {"why", "--help"}, {"config", "--help"}} {
 		var stdout, stderr bytes.Buffer
 		run(args, &stdout, &stderr)
 		for _, line := range strings.Split(stderr.String(), "\n") {

@@ -5,6 +5,10 @@ versions follow [Semantic Versioning](https://semver.org/); below v1, minor vers
 
 ## [Unreleased]
 
+### Added
+- `harbor why NAME`: why a container died, keeps restarting or is slow, with its last events and log lines, without
+  the UI. Without a name, what needs attention across all of them. Its exit status says whether something is wrong.
+
 ## [0.1.0] - 2026-12-15
 
 The first version.

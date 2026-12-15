@@ -780,6 +780,9 @@ func (m Model) serviceName(s *logSource) string {
 	return n
 }
 
+// Sanitize is sanitize, for what harbor prints without the UI.
+func Sanitize(s string) string { return sanitize(s) }
+
 // sanitize makes text from the engine safe to draw on one line: it drops
 // terminal escapes (colours, cursor movement), which would corrupt the
 // frame, expands tabs and marks line breaks with ⏎.

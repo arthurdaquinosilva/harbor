@@ -1,0 +1,29 @@
+name: release
+
+# Pushing a tag v1.2.3 publishes it: the binaries, their checksums, and
+# the changelog's section for it as the notes. See CONTRIBUTING.md.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: the changelog says what is new
+        run: ./scripts/notes.sh "$GITHUB_REF_NAME" | tee /tmp/notes.md
+      - name: test
+        run: go vet ./... && go test ./...
+      - name: build
+        run: make dist VERSION="$GITHUB_REF_NAME"
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "harbor ${GITHUB_REF_NAME#v}" --notes-file /tmp/notes.md dist/*

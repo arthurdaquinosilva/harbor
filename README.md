@@ -13,6 +13,7 @@ harbor shares its look with [pulse](https://github.com/arthurdaquinosilva/pulse)
 ```sh
 harbor            # finds your engine as the docker command would
 harbor --demo     # a made-up engine, to look around without Docker
+harbor why api    # why a container died, restarts or is slow, without the UI
 harbor doctor     # how harbor finds the engine, step by step
 harbor --host ssh://user@server   # another machine's engine
 ```

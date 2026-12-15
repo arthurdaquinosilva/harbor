@@ -36,6 +36,7 @@ const usageText = `harbor: a terminal UI for Docker that explains what it shows
 usage:
   harbor [flags]                 watch the engine's containers, images, volumes and events
   harbor doctor [--host]         find the engine and explain each step
+  harbor why [NAME]              say what is wrong, with a container or with any, without the UI
   harbor record [flags] FILE     record what the engine answers, without the UI
   harbor replay [--speed] FILE   play a recording back in the UI
   harbor config [--init]         show where settings live, or create the file
@@ -54,6 +55,8 @@ type options struct {
 	theme    string
 	version  bool
 	doctor   bool
+	why      bool          // harbor why
+	name     string        // harbor why's NAME
 	record   string        // --record FILE, or harbor record's FILE
 	headless bool          // harbor record: no UI
 	duration time.Duration // harbor record: stop after this long
@@ -108,6 +111,28 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 		fs.StringVar(&c.engine.Flag, "host", "", "engine `socket`")
 		c.doctor = true
 		return c, parseFlags(fs, args[1:], &c)
+	}
+	if len(args) > 0 && args[0] == "why" {
+		fs := flag.NewFlagSet("harbor why", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		fs.Usage = func() {
+			fmt.Fprint(stderr, "usage: harbor why [flags] [NAME]\n\nsays why the container NAME died, restarts or is slow; without NAME, what needs attention\n"+
+				"exits 0 when nothing is wrong, 1 when something is, 2 when it cannot tell\n\nflags:\n")
+			fs.PrintDefaults()
+		}
+		fs.StringVar(&c.config, "config", config.Path(), configUsage)
+		fs.StringVar(&c.engine.Flag, "host", "", "engine `socket`")
+		fs.BoolVar(&c.demo, "demo", false, "ask about the made-up engine's containers")
+		c.why = true
+		if err := parseFlags(fs, args[1:], &c); err != nil {
+			return c, err
+		}
+		if fs.NArg() > 1 {
+			fmt.Fprintln(stderr, "harbor why takes one NAME, after the flags (see harbor why --help)")
+			return c, errUsage
+		}
+		c.name = fs.Arg(0)
+		return c, nil
 	}
 	if len(args) > 0 && (args[0] == "record" || args[0] == "replay") {
 		return parseRecording(args, stderr)
@@ -306,6 +331,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch {
 	case c.doctor:
 		return doctor(c.engine, stdout)
+	case c.why:
+		return runWhy(c, stdout, stderr)
 	case c.headless:
 		return runRecord(c, stderr)
 	}
