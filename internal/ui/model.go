@@ -13,6 +13,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/arthurdaquinosilva/harbor/internal/config"
 	"github.com/arthurdaquinosilva/harbor/internal/docker"
 	"github.com/arthurdaquinosilva/harbor/internal/engine"
 	"github.com/arthurdaquinosilva/harbor/internal/explain"
@@ -69,6 +70,8 @@ type Options struct {
 	// Rewind is how much of the recent past to keep for [ and ]; 0 turns
 	// rewind off.
 	Rewind time.Duration
+	// Session is how the last one was left, or the settings file says.
+	Session config.State
 }
 
 // Replay controls a recording being played back (record.Player).
@@ -109,6 +112,7 @@ type Model struct {
 
 	ctx    context.Context
 	cancel context.CancelFunc
+	first  tea.Cmd // what the view at startup needs read
 
 	src      engine.Source
 	sampler  *engine.Sampler
@@ -237,7 +241,17 @@ func New(opts Options) Model {
 	if opts.Source != nil {
 		m.setSource(opts.Source)
 	}
+	s := opts.Session
+	m.tab = tab(max(0, slices.Index(config.Tabs, s.Tab)))
+	m.sortBy = sortKey(max(0, slices.Index(config.Sorts, s.Sort)))
+	m.runOnly, m.grouped = s.RunningOnly, !s.Ungrouped
+	m.first = m.loadTab()
 	return m
+}
+
+// Session is what to remember for the next run.
+func (m Model) Session() config.State {
+	return config.State{Tab: config.Tabs[m.tab], Sort: config.Sorts[m.sortBy], RunningOnly: m.runOnly, Ungrouped: !m.grouped}
 }
 
 func (m *Model) setSource(src engine.Source) {
@@ -312,7 +326,7 @@ func (m Model) Init() tea.Cmd {
 	if m.src == nil {
 		return m.retryCmd()
 	}
-	return tea.Batch(m.sampleCmd(), m.startEvents())
+	return tea.Batch(m.sampleCmd(), m.startEvents(), m.first)
 }
 
 func (m Model) retryCmd() tea.Cmd {
@@ -450,7 +464,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.setSource(msg.src)
 		m.eventsGen++ // a new engine: forget the old one's stream
 		m.eventsErr, m.eventsWait = nil, 0
-		return m, tea.Batch(m.sampleCmd(), m.startEvents())
+		return m, tea.Batch(m.sampleCmd(), m.startEvents(), m.loadTab())
 	case tickMsg:
 		if m.paused || m.sampler == nil {
 			return m, m.tickCmd()
@@ -725,7 +739,12 @@ func (m *Model) switchTab(t tab) tea.Cmd {
 		m.goLive()
 	}
 	m.tab, m.help, m.layersFocus, m.mapFocus, m.plan, m.menu, m.learning = t, false, false, false, nil, nil, false
-	switch t {
+	return m.loadTab()
+}
+
+// loadTab reads what the open tab shows and harbor does not have.
+func (m *Model) loadTab() tea.Cmd {
+	switch m.tab {
 	case tabImages:
 		if m.src != nil {
 			return m.loadImages()

@@ -138,16 +138,16 @@ func TestCandidatesFollowDockerContext(t *testing.T) {
 	os.WriteFile(filepath.Join(home, ".docker/config.json"), []byte(`{"currentContext":"colima"}`), 0o644)
 	os.WriteFile(filepath.Join(dir, "meta.json"), []byte(`{"Name":"colima","Endpoints":{"docker":{"Host":"unix:///c/docker.sock"}}}`), 0o644)
 
-	c := Candidates("unix:///x.sock")
+	c := Candidates(Choice{Flag: "unix:///x.sock"})
 	if len(c) != 1 || c[0].Socket != "/x.sock" || c[0].Origin != "--host" {
 		t.Errorf("explicit host: %+v", c)
 	}
-	c = Candidates("")
+	c = Candidates(Choice{})
 	if c[0].Socket != "/c/docker.sock" || c[0].Origin != "docker context colima" || c[1].Socket != "/var/run/docker.sock" {
 		t.Errorf("candidates = %+v", c[:2])
 	}
 	t.Setenv("DOCKER_HOST", "tcp://1.2.3.4:2375")
-	if c2 := Candidates(""); len(c2) != 1 || c2[0].Socket != "tcp://1.2.3.4:2375" {
+	if c2 := Candidates(Choice{}); len(c2) != 1 || c2[0].Socket != "tcp://1.2.3.4:2375" {
 		t.Errorf("a tcp DOCKER_HOST should stand alone, for harbor to say it cannot use it: %+v", c2)
 	}
 
@@ -161,7 +161,7 @@ func TestLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var c *Client
-	for _, cand := range Candidates("") {
+	for _, cand := range Candidates(Choice{}) {
 		if cl, err := Dial(ctx, cand.Socket); err == nil {
 			c = cl
 			t.Logf("engine at %s (%s), API %s", cand.Socket, cand.Origin, cl.APIVersion())

@@ -16,6 +16,12 @@ type Candidate struct {
 	Origin string // "--host", "DOCKER_HOST", "docker context colima", "colima"…
 }
 
+// Choice is the engine the user asked for; empty fields say nothing.
+type Choice struct {
+	Flag   string // --host
+	Config string // host in the settings file
+}
+
 // Candidates lists the sockets to try, in order: an explicit host, then
 // what the docker command itself would use (DOCKER_HOST, then the current
 // docker context), then the default paths of the common engines. The same
@@ -23,7 +29,7 @@ type Candidate struct {
 //
 // An address the user chose that names another machine ends the list. A
 // local engine in its place would be the wrong one to change.
-func Candidates(host string) []Candidate {
+func Candidates(want Choice) []Candidate {
 	home, _ := os.UserHomeDir()
 	var out []Candidate
 	seen := map[string]bool{}
@@ -38,11 +44,16 @@ func Candidates(host string) []Candidate {
 		}
 		return ok
 	}
-	if host != "" {
-		add("--host", host)
+	if want.Flag != "" {
+		add("--host", want.Flag)
 		return out
 	}
-	if h := os.Getenv("DOCKER_HOST"); h != "" && !add("DOCKER_HOST", h) {
+	if h := os.Getenv("DOCKER_HOST"); h != "" {
+		if !add("DOCKER_HOST", h) {
+			return out
+		}
+	} else if want.Config != "" {
+		add("host in harbor's settings", want.Config)
 		return out
 	}
 	if name, h := currentContext(home); h != "" && !add("docker context "+name, h) {

@@ -155,11 +155,11 @@ func TestParseSSH(t *testing.T) {
 // change, the wrong one.
 func TestNoFallbackFromRemote(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "ssh://me@far")
-	if c := Candidates(""); len(c) != 1 || c[0].Socket != "ssh://me@far" {
+	if c := Candidates(Choice{}); len(c) != 1 || c[0].Socket != "ssh://me@far" {
 		t.Errorf("%+v", c)
 	}
 	t.Setenv("DOCKER_HOST", "tcp://far:2375")
-	c := Candidates("")
+	c := Candidates(Choice{})
 	if len(c) != 1 {
 		t.Fatalf("%+v", c)
 	}

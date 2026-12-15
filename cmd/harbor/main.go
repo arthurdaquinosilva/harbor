@@ -13,11 +13,13 @@ import (
 	"io"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/arthurdaquinosilva/harbor/internal/config"
 	"github.com/arthurdaquinosilva/harbor/internal/docker"
 	"github.com/arthurdaquinosilva/harbor/internal/engine"
 	"github.com/arthurdaquinosilva/harbor/internal/record"
@@ -34,13 +36,16 @@ usage:
   harbor doctor [--host]         find the engine and explain each step
   harbor record [flags] FILE     record what the engine answers, without the UI
   harbor replay [--speed] FILE   play a recording back in the UI
+  harbor config [--init]         show where settings live, or create the file
+  harbor completion SHELL        print a completion script: bash, zsh or fish
 
 flags:
 `
 
-// config is what the command line asks for.
-type config struct {
-	host     string
+// options are what the command line asks for, and then, where it says
+// nothing, the settings file.
+type options struct {
+	engine   docker.Choice
 	demo     bool
 	interval time.Duration
 	debug    string
@@ -53,10 +58,22 @@ type config struct {
 	replay   string        // harbor replay's FILE
 	speed    float64       // harbor replay --speed
 	rewind   time.Duration // how much of the past [ and ] reach
+	tab      string
+	noMouse  bool
+	noState  bool
+
+	config     string // the settings file
+	settings   bool   // harbor config
+	init       bool   // harbor config --init
+	completion string // harbor completion SHELL
+
+	given map[string]bool // the flags on the command line
+	file  config.Config   // the settings file's content
 }
 
 const (
 	defaultRewind = 30 * time.Minute
+	configUsage   = "settings `file`"
 	rewindUsage   = "keep this much of the recent past, for [ and ] (`duration`; 0 = off)"
 )
 
@@ -65,20 +82,30 @@ var errUsage = errors.New("usage")
 
 // parseArgs reads the command line (without the program's name), writing
 // usage and mistakes to stderr.
-func parseArgs(args []string, stderr io.Writer) (config, error) {
-	var c config
+func parseArgs(args []string, stderr io.Writer) (options, error) {
+	var c options
+	if len(args) > 0 && args[0] == "completion" {
+		c.completion = strings.Join(args[1:], " ")
+		if len(args) == 1 {
+			c.completion = "?" // runCompletion says how
+		}
+		return c, nil
+	}
+	if len(args) > 0 && args[0] == "config" {
+		fs := flag.NewFlagSet("harbor config", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		fs.StringVar(&c.config, "config", config.Path(), configUsage)
+		fs.BoolVar(&c.init, "init", false, "create the settings file, with every setting explained")
+		c.settings = true
+		return c, parseFlags(fs, args[1:], &c)
+	}
 	if len(args) > 0 && args[0] == "doctor" {
 		fs := flag.NewFlagSet("harbor doctor", flag.ContinueOnError)
 		fs.SetOutput(stderr)
-		fs.StringVar(&c.host, "host", "", "engine `socket`")
-		if err := fs.Parse(args[1:]); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return c, err
-			}
-			return c, errUsage
-		}
+		fs.StringVar(&c.config, "config", config.Path(), configUsage)
+		fs.StringVar(&c.engine.Flag, "host", "", "engine `socket`")
 		c.doctor = true
-		return c, nil
+		return c, parseFlags(fs, args[1:], &c)
 	}
 	if len(args) > 0 && (args[0] == "record" || args[0] == "replay") {
 		return parseRecording(args, stderr)
@@ -89,7 +116,7 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 		fmt.Fprint(stderr, usageText)
 		fs.PrintDefaults()
 	}
-	fs.StringVar(&c.host, "host", "", "engine `socket`, e.g. unix:///var/run/docker.sock (default: as the docker command would)")
+	fs.StringVar(&c.engine.Flag, "host", "", "engine `socket`, e.g. unix:///var/run/docker.sock or ssh://user@host (default: as the docker command would)")
 	fs.BoolVar(&c.demo, "demo", false, "show a made-up engine instead of a real one")
 	fs.DurationVar(&c.interval, "interval", 2*time.Second, "time between readings")
 	fs.StringVar(&c.debug, "debug", "", "log every API request to `file`")
@@ -97,11 +124,12 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 	fs.BoolVar(&c.version, "version", false, "print the version and exit")
 	fs.DurationVar(&c.rewind, "rewind", defaultRewind, rewindUsage)
 	fs.StringVar(&c.record, "record", "", "record what the engine answers to `file` while you watch")
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return c, err // asked for, not a mistake
-		}
-		return c, errUsage
+	fs.StringVar(&c.tab, "tab", "", "`view` at startup: "+strings.Join(config.Tabs, ", "))
+	fs.StringVar(&c.config, "config", config.Path(), configUsage)
+	fs.BoolVar(&c.noMouse, "no-mouse", false, "leave the mouse to the terminal")
+	fs.BoolVar(&c.noState, "no-state", false, "neither restore nor save the session")
+	if err := parseFlags(fs, args, &c); err != nil {
+		return c, err
 	}
 	if fs.NArg() > 0 {
 		fmt.Fprintf(stderr, "harbor: unexpected argument %q (see harbor --help)\n", fs.Arg(0))
@@ -115,6 +143,10 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 		fmt.Fprintln(stderr, "harbor: --rewind must not be negative")
 		return c, errUsage
 	}
+	if c.tab != "" && !slices.Contains(config.Tabs, c.tab) {
+		fmt.Fprintf(stderr, "harbor: --tab %q is not one of %s\n", c.tab, strings.Join(config.Tabs, ", "))
+		return c, errUsage
+	}
 	if c.demo && c.record != "" {
 		fmt.Fprintln(stderr, "harbor: --record records a real engine, not --demo")
 		return c, errUsage
@@ -123,8 +155,8 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 }
 
 // parseRecording reads harbor record's and harbor replay's command lines.
-func parseRecording(args []string, stderr io.Writer) (config, error) {
-	c := config{interval: 2 * time.Second, speed: 1}
+func parseRecording(args []string, stderr io.Writer) (options, error) {
+	c := options{interval: 2 * time.Second, speed: 1}
 	name := args[0]
 	fs := flag.NewFlagSet("harbor "+name, flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -133,7 +165,7 @@ func parseRecording(args []string, stderr io.Writer) (config, error) {
 			fmt.Fprint(stderr, "usage: harbor record [flags] FILE\n\nrecords what the engine answers, every interval, until ctrl+c\n\nflags:\n")
 			fs.PrintDefaults()
 		}
-		fs.StringVar(&c.host, "host", "", "engine `socket` (default: as the docker command would)")
+		fs.StringVar(&c.engine.Flag, "host", "", "engine `socket` (default: as the docker command would)")
 		fs.DurationVar(&c.interval, "interval", 2*time.Second, "time between readings")
 		fs.DurationVar(&c.duration, "duration", 0, "stop after this long, e.g. 10m (default: until interrupted)")
 		fs.StringVar(&c.debug, "debug", "", "log every API request to `file`")
@@ -145,12 +177,11 @@ func parseRecording(args []string, stderr io.Writer) (config, error) {
 		fs.Float64Var(&c.speed, "speed", 1, "recorded seconds per second")
 		fs.StringVar(&c.theme, "theme", "", "colour `theme`: "+strings.Join(style.Names(), ", "))
 		fs.DurationVar(&c.rewind, "rewind", defaultRewind, rewindUsage)
+		fs.BoolVar(&c.noMouse, "no-mouse", false, "leave the mouse to the terminal")
 	}
-	if err := fs.Parse(args[1:]); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return c, err
-		}
-		return c, errUsage
+	fs.StringVar(&c.config, "config", config.Path(), configUsage)
+	if err := parseFlags(fs, args[1:], &c); err != nil {
+		return c, err
 	}
 	if fs.NArg() != 1 {
 		fmt.Fprintf(stderr, "harbor %s needs one FILE (see harbor %s --help)\n", name, name)
@@ -175,6 +206,79 @@ func parseRecording(args []string, stderr io.Writer) (config, error) {
 	return c, nil
 }
 
+// parseFlags parses args and notes which flags they gave.
+func parseFlags(fs *flag.FlagSet, args []string, c *options) error {
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return err // asked for, not a mistake
+		}
+		return errUsage
+	}
+	c.given = map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { c.given[f.Name] = true })
+	return nil
+}
+
+// settle fills in from the settings file what the command line left out.
+func (c *options) settle() error {
+	if c.given["config"] {
+		if _, err := os.Stat(c.config); err != nil { // asked for: it must be there
+			return err
+		}
+	}
+	f, err := config.Load(c.config)
+	if err != nil {
+		return err
+	}
+	c.file = f
+	c.engine.Config = f.Host
+	if f.Interval > 0 && !c.given["interval"] {
+		c.interval = f.Interval
+	}
+	if f.Rewind != nil && !c.given["rewind"] {
+		c.rewind = *f.Rewind
+	}
+	if !c.given["theme"] && os.Getenv("NO_COLOR") == "" {
+		c.theme = f.Theme
+	}
+	if f.Mouse != nil && !*f.Mouse {
+		c.noMouse = true
+	}
+	return nil
+}
+
+// session says how the UI starts: as it was left, unless the settings file
+// or the command line says otherwise.
+func (c *options) session() config.State {
+	var st config.State
+	if c.remembers() {
+		st, _ = config.LoadState(config.StatePath())
+	}
+	f := c.file
+	if f.Tab != "" {
+		st.Tab = f.Tab
+	}
+	if c.tab != "" {
+		st.Tab = c.tab
+	}
+	if f.Sort != "" {
+		st.Sort = f.Sort
+	}
+	if f.RunningOnly != nil {
+		st.RunningOnly = *f.RunningOnly
+	}
+	if f.Group != nil {
+		st.Ungrouped = !*f.Group
+	}
+	return st
+}
+
+// remembers reports whether the session is restored and saved. The demo's
+// and a recording's are not the user's.
+func (c *options) remembers() bool {
+	return !c.noState && c.file.ShouldRemember() && !c.demo && c.replay == ""
+}
+
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 // run is harbor, returning its exit status.
@@ -185,11 +289,21 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case err != nil:
 		return 2
-	case c.doctor:
-		return doctor(c.host, stdout)
 	case c.version:
 		fmt.Fprintln(stdout, "harbor", version)
 		return 0
+	case c.completion != "":
+		return runCompletion(c.completion, stdout, stderr)
+	case c.settings:
+		return runConfig(c, stdout, stderr)
+	}
+	if err := c.settle(); err != nil {
+		fmt.Fprintln(stderr, "harbor:", err)
+		return 2
+	}
+	switch {
+	case c.doctor:
+		return doctor(c.engine, stdout)
 	case c.headless:
 		return runRecord(c, stderr)
 	}
@@ -214,7 +328,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// runCtx lasts as long as harbor runs: connect's own ctx ends with it.
 	runCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	opts := ui.Options{Version: version, Interval: c.interval, Rewind: c.rewind}
+	opts := ui.Options{Version: version, Interval: c.interval, Rewind: c.rewind, Session: c.session()}
 	var rec *record.Writer
 	var current atomic.Pointer[record.Recorder] // the engine being recorded
 	if c.record != "" {
@@ -233,9 +347,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}()
 	connect := func(ctx context.Context) (engine.Source, []engine.Attempt) {
-		ctx, cancel := context.WithTimeout(ctx, engine.ConnectTimeout(c.host))
+		ctx, cancel := context.WithTimeout(ctx, engine.ConnectTimeout(c.engine))
 		defer cancel()
-		live, tries := engine.Connect(ctx, c.host)
+		live, tries := engine.Connect(ctx, c.engine)
 		if live == nil {
 			return nil, tries
 		}
@@ -268,7 +382,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case c.demo:
 		opts.Source = engine.NewDemo(nil)
 	default:
-		for _, e := range docker.Candidates(c.host) {
+		for _, e := range docker.Candidates(c.engine) {
 			if docker.IsRemote(e.Socket) {
 				fmt.Fprintf(stderr, "harbor: connecting to %s\n", e.Socket)
 			}
@@ -280,10 +394,23 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	p := tea.NewProgram(ui.New(opts), tea.WithAltScreen(), tea.WithMouseCellMotion())
-	if _, err := p.Run(); err != nil {
+	progOpts := []tea.ProgramOption{tea.WithAltScreen()}
+	if !c.noMouse {
+		progOpts = append(progOpts, tea.WithMouseCellMotion())
+	}
+	var report string
+	last, err := tea.NewProgram(guarded{ui.New(opts), &report}, progOpts...).Run()
+	if err != nil {
 		fmt.Fprintln(stderr, "harbor:", err)
+		if report != "" {
+			fmt.Fprintf(stderr, "harbor crashed. What led to it is in %s: please attach it to a bug report, after a look at what it says.\n", report)
+		}
 		return 1
+	}
+	if g, ok := last.(guarded); ok && c.remembers() {
+		if err := config.SaveState(config.StatePath(), g.Session()); err != nil {
+			fmt.Fprintln(stderr, "harbor: the session was not saved:", err)
+		}
 	}
 	return 0
 }

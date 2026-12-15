@@ -18,7 +18,7 @@ import (
 // runRecord runs harbor record: it reads the engine every interval, as the
 // UI would, and saves every answer, until interrupted or --duration has
 // passed. It returns the exit status.
-func runRecord(c config, stderr io.Writer) int {
+func runRecord(c options, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	if c.duration > 0 {
@@ -26,8 +26,8 @@ func runRecord(c config, stderr io.Writer) int {
 		ctx, cancel = context.WithTimeout(ctx, c.duration)
 		defer cancel()
 	}
-	cctx, cancel := context.WithTimeout(ctx, engine.ConnectTimeout(c.host))
-	live, tries := engine.Connect(cctx, c.host)
+	cctx, cancel := context.WithTimeout(ctx, engine.ConnectTimeout(c.engine))
+	live, tries := engine.Connect(cctx, c.engine)
 	cancel()
 	if live == nil {
 		fmt.Fprintln(stderr, "harbor: no engine answered:")

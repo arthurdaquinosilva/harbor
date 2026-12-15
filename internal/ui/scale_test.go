@@ -12,6 +12,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/arthurdaquinosilva/harbor/internal/docker"
 	"github.com/arthurdaquinosilva/harbor/internal/engine"
 )
 
@@ -64,7 +65,7 @@ func TestSoak(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), d+time.Minute)
 	defer cancel()
-	live, _ := engine.Connect(ctx, "")
+	live, _ := engine.Connect(ctx, docker.Choice{})
 	if live == nil {
 		t.Fatal("no engine")
 	}

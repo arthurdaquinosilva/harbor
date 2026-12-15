@@ -27,7 +27,7 @@ func TestLiveFrames(t *testing.T) {
 	defer style.Set("dark")
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	live, tries := engine.Connect(ctx, "")
+	live, tries := engine.Connect(ctx, docker.Choice{})
 	if live == nil {
 		t.Fatalf("no engine: %+v", tries)
 	}
@@ -129,7 +129,7 @@ func TestLiveShellOutcome(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	live, tries := engine.Connect(ctx, "")
+	live, tries := engine.Connect(ctx, docker.Choice{})
 	if live == nil {
 		t.Fatalf("no engine: %+v", tries)
 	}

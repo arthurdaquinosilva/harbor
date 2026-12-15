@@ -11,32 +11,35 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/arthurdaquinosilva/harbor/internal/config"
+	"github.com/arthurdaquinosilva/harbor/internal/docker"
 )
 
 func TestParseArgs(t *testing.T) {
 	for _, tc := range []struct {
 		args []string
 		ok   bool
-		want func(config) bool
+		want func(options) bool
 		err  string // on stderr
 	}{
-		{nil, true, func(c config) bool { return c.interval == 2*time.Second && !c.demo && c.host == "" }, ""},
+		{nil, true, func(c options) bool { return c.interval == 2*time.Second && !c.demo && c.engine.Flag == "" }, ""},
 		{[]string{"--demo", "--interval", "500ms", "--theme", "light"}, true,
-			func(c config) bool { return c.demo && c.interval == 500*time.Millisecond && c.theme == "light" }, ""},
-		{[]string{"--host", "unix:///tmp/d.sock"}, true, func(c config) bool { return c.host == "unix:///tmp/d.sock" }, ""},
-		{[]string{"doctor", "--host", "/tmp/d.sock"}, true, func(c config) bool { return c.doctor && c.host == "/tmp/d.sock" }, ""},
+			func(c options) bool { return c.demo && c.interval == 500*time.Millisecond && c.theme == "light" }, ""},
+		{[]string{"--host", "unix:///tmp/d.sock"}, true, func(c options) bool { return c.engine.Flag == "unix:///tmp/d.sock" }, ""},
+		{[]string{"doctor", "--host", "/tmp/d.sock"}, true, func(c options) bool { return c.doctor && c.engine.Flag == "/tmp/d.sock" }, ""},
 		{[]string{"--interval", "100ms"}, false, nil, "at least 250ms"},
 		{[]string{"--nope"}, false, nil, "flag provided but not defined"},
 		{[]string{"stats"}, false, nil, `unexpected argument "stats"`},
 		{[]string{"doctor", "--demo"}, false, nil, "flag provided but not defined"},
-		{[]string{"--record", "/tmp/r.harbor"}, true, func(c config) bool { return c.record == "/tmp/r.harbor" && !c.headless }, ""},
+		{[]string{"--record", "/tmp/r.harbor"}, true, func(c options) bool { return c.record == "/tmp/r.harbor" && !c.headless }, ""},
 		{[]string{"--demo", "--record", "/tmp/r.harbor"}, false, nil, "not --demo"},
-		{[]string{"record", "--interval", "1s", "--duration", "10m", "r.harbor"}, true, func(c config) bool {
+		{[]string{"record", "--interval", "1s", "--duration", "10m", "r.harbor"}, true, func(c options) bool {
 			return c.headless && c.record == "r.harbor" && c.interval == time.Second && c.duration == 10*time.Minute
 		}, ""},
 		{[]string{"record"}, false, nil, "harbor record needs one FILE"},
 		{[]string{"record", "--interval", "10ms", "r.harbor"}, false, nil, "at least 250ms"},
-		{[]string{"replay", "--speed", "4", "r.harbor"}, true, func(c config) bool { return c.replay == "r.harbor" && c.speed == 4 }, ""},
+		{[]string{"replay", "--speed", "4", "r.harbor"}, true, func(c options) bool { return c.replay == "r.harbor" && c.speed == 4 }, ""},
 		{[]string{"replay", "--speed", "0", "r.harbor"}, false, nil, "--speed must be above 0"},
 		{[]string{"replay", "a", "b"}, false, nil, "harbor replay needs one FILE"},
 	} {
@@ -52,6 +55,7 @@ func TestParseArgs(t *testing.T) {
 }
 
 func TestRunExitStatus(t *testing.T) {
+	isolate(t)
 	for _, tc := range []struct {
 		args   []string
 		status int
@@ -133,7 +137,7 @@ func fakeEngine(t *testing.T, statsStatus int) string {
 
 func TestDoctor(t *testing.T) {
 	var b bytes.Buffer
-	if got := doctor("unix://"+fakeEngine(t, http.StatusOK), &b); got != 0 {
+	if got := doctor(docker.Choice{Flag: "unix://" + fakeEngine(t, http.StatusOK)}, &b); got != 0 {
 		t.Errorf("status %d:\n%s", got, b.String())
 	}
 	out := b.String()
@@ -153,7 +157,7 @@ func TestDoctor(t *testing.T) {
 	}
 
 	b.Reset()
-	doctor("unix://"+fakeEngine(t, http.StatusConflict), &b)
+	doctor(docker.Choice{Flag: "unix://" + fakeEngine(t, http.StatusConflict)}, &b)
 	if !strings.Contains(b.String(), "Stats      ✗ web: did not create a cgroup (HTTP 409)") {
 		t.Errorf("a failing stats request is not reported:\n%s", b.String())
 	}
@@ -168,7 +172,7 @@ func TestDoctorWithoutEngine(t *testing.T) {
 		{"unix://" + notSock, "✗ exists but is not a socket"},
 	} {
 		var b bytes.Buffer
-		if got := doctor(tc.host, &b); got != 1 || !strings.Contains(b.String(), tc.want) || !strings.Contains(b.String(), "No engine answered") {
+		if got := doctor(docker.Choice{Flag: tc.host}, &b); got != 1 || !strings.Contains(b.String(), tc.want) || !strings.Contains(b.String(), "No engine answered") {
 			t.Errorf("%s: status %d:\n%s", tc.host, got, b.String())
 		}
 	}
@@ -184,7 +188,7 @@ func TestDoctorWithoutEngine(t *testing.T) {
 	l.(*net.UnixListener).SetUnlinkOnClose(false)
 	l.Close()
 	var b bytes.Buffer
-	if got := doctor("unix://"+sock, &b); got != 1 || !strings.Contains(b.String(), "nothing answers") || !strings.Contains(b.String(), "colima start") {
+	if got := doctor(docker.Choice{Flag: "unix://" + sock}, &b); got != 1 || !strings.Contains(b.String(), "nothing answers") || !strings.Contains(b.String(), "colima start") {
 		t.Errorf("stale socket: status %d:\n%s", got, b.String())
 	}
 }
@@ -196,7 +200,7 @@ func TestManPageDocumentsEveryFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"--help"}, {"record", "--help"}, {"replay", "--help"}, {"doctor", "--help"}} {
+	for _, args := range [][]string{{"--help"}, {"record", "--help"}, {"replay", "--help"}, {"doctor", "--help"}, {"config", "--help"}} {
 		var stdout, stderr bytes.Buffer
 		run(args, &stdout, &stderr)
 		for _, line := range strings.Split(stderr.String(), "\n") {
@@ -205,9 +209,84 @@ func TestManPageDocumentsEveryFlag(t *testing.T) {
 				continue
 			}
 			name := strings.TrimLeft(f[0], "-")
-			if !strings.Contains(string(man), `\-\-`+name) {
+			if !strings.Contains(string(man), `\-\-`+strings.ReplaceAll(name, "-", `\-`)) {
 				t.Errorf("%v: --%s is not in docs/harbor.1", args, name)
 			}
+			for sh, script := range map[string]string{"bash": bashCompletion, "zsh": zshCompletion, "fish": fishCompletion} {
+				want := "--" + name
+				if sh == "fish" {
+					want = "-l " + name
+				}
+				if !strings.Contains(script, want) {
+					t.Errorf("%v: --%s is not in the %s completion", args, name, sh)
+				}
+			}
 		}
+	}
+}
+
+// isolate keeps a test away from the user's own settings and session.
+func isolate(t *testing.T) (cfg, state string) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("XDG_STATE_HOME", dir)
+	t.Setenv("NO_COLOR", "")
+	return config.Path(), config.StatePath()
+}
+
+func TestSettingsAndSession(t *testing.T) {
+	cfg, state := isolate(t)
+	os.MkdirAll(filepath.Dir(cfg), 0o700)
+	os.WriteFile(cfg, []byte("host = \"ssh://far\"\ninterval = \"5s\"\ntheme = \"light\"\nsort = \"cpu\"\nrewind = \"0\"\n"), 0o600)
+	config.SaveState(state, config.State{Tab: "events", Sort: "memory", Ungrouped: true})
+	for _, tc := range []struct {
+		args string
+		want func(c options, s config.State) bool
+	}{
+		{"", func(c options, s config.State) bool {
+			return c.engine.Config == "ssh://far" && c.interval == 5*time.Second && c.theme == "light" && c.rewind == 0 &&
+				s == config.State{Tab: "events", Sort: "cpu", Ungrouped: true}
+		}},
+		{"--interval 1s --theme mono --tab images --rewind 1m", func(c options, s config.State) bool {
+			return c.interval == time.Second && c.theme == "mono" && c.rewind == time.Minute && s.Tab == "images"
+		}},
+		{"--no-state", func(c options, s config.State) bool { return s == config.State{Sort: "cpu"} }},
+		{"--demo", func(c options, s config.State) bool { return !c.remembers() && s.Tab == "" }},
+	} {
+		c, err := parseArgs(strings.Fields(tc.args), &bytes.Buffer{})
+		if err == nil {
+			err = c.settle()
+		}
+		if err != nil || !tc.want(c, c.session()) {
+			t.Errorf("%q: %+v, session %+v, %v", tc.args, c, c.session(), err)
+		}
+	}
+}
+
+func TestConfigCommand(t *testing.T) {
+	cfg, _ := isolate(t)
+	for _, tc := range []struct {
+		args   string
+		status int
+		out    string
+	}{
+		{"config", 0, "not created yet"},
+		{"config --init", 0, "wrote " + cfg},
+		{"config --init", 1, "already exists"},
+		{"config", 0, "ok"},
+		{"doctor --config /nonexistent", 2, "no such file"},
+		{"completion", 2, "bash|zsh|fish"},
+		{"completion zsh", 0, "containers images volumes"},
+	} {
+		var b bytes.Buffer
+		if got := run(strings.Fields(tc.args), &b, &b); got != tc.status || !strings.Contains(b.String(), tc.out) {
+			t.Errorf("%s: status %d, %s", tc.args, got, b.String())
+		}
+	}
+	os.WriteFile(cfg, []byte("colour = 1\n"), 0o600)
+	var b bytes.Buffer
+	if got := run([]string{"--demo"}, &b, &b); got != 2 || !strings.Contains(b.String(), "unknown setting") {
+		t.Errorf("bad settings: %d, %s", got, b.String())
 	}
 }

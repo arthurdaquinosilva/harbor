@@ -44,7 +44,9 @@ inside harbor for every key binding.
 .SH OPTIONS
 .TP
 .BI \-\-host " socket"
-The engine's socket, such as unix:///var/run/docker.sock.
+The engine's socket, such as unix:///var/run/docker.sock, or another
+machine's engine over SSH: see
+.BR "REMOTE ENGINES" .
 By default harbor looks where the docker command would: see
 .BR ENVIRONMENT .
 .TP
@@ -57,6 +59,19 @@ palette, distinguishable with any common colour\-vision deficiency) or mono
 (no colour). mono is the default when
 .B NO_COLOR
 is set.
+.TP
+.BI \-\-tab " view"
+The view at startup: containers, images, volumes, networks, events or learn.
+.TP
+.BI \-\-config " file"
+The settings file, instead of the one in
+.BR FILES .
+.TP
+.B \-\-no\-state
+Neither restore the last session nor save this one.
+.TP
+.B \-\-no\-mouse
+Leave the mouse to the terminal, to select text with it.
 .TP
 .B \-\-demo
 Show a made\-up engine instead of a real one.
@@ -125,13 +140,44 @@ Flags:
 .B \-\-rewind
 and
 .BR \-\-theme .
+.TP
+.B harbor config
+Show where the settings file and the remembered session are, and what they
+hold.
+With
+.BR \-\-init ,
+create the settings file, with every setting explained.
+.TP
+.BI "harbor completion " shell
+Print the completion script of bash, zsh or fish.
+For bash, put eval "$(harbor completion bash)" in ~/.bashrc; for zsh, save
+the output as _harbor in a directory of $fpath; for fish, as
+~/.config/fish/completions/harbor.fish.
+.SH REMOTE ENGINES
+.B \-\-host
+.BI ssh:// user @ host : port
+watches the engine of another machine, as the docker command's ssh://
+addresses do; a path after it names the engine's socket there, when it is
+not /var/run/docker.sock.
+DOCKER_HOST and docker contexts may hold such an address too.
+harbor runs
+.BR ssh (1),
+so ~/.ssh/config, keys and known hosts apply, and nothing needs to be
+installed on the other machine.
+ssh cannot ask for a password in harbor's terminal: use a key, with
+.BR ssh\-agent (1)
+if it has a passphrase, and connect once by hand to accept the host's key.
+When the chosen engine is on another machine and does not answer, harbor
+does not look for one on this machine.
 .SH ENVIRONMENT
 .TP
 .B DOCKER_HOST
 The engine's socket, as for the docker command, unless
 .B \-\-host
 is given.
-Otherwise harbor uses the current docker context, then the usual sockets of
+Otherwise harbor uses
+.B host
+in its settings file, then the current docker context, then the usual sockets of
 Docker, Docker Desktop, colima, OrbStack, Rancher Desktop and Podman.
 .TP
 .B NO_COLOR
@@ -139,6 +185,25 @@ When set, harbor uses the mono theme unless
 .B \-\-theme
 says otherwise.
 .SH FILES
+.TP
+.I ~/.config/harbor/config.toml
+Settings: the engine, interval, theme, mouse, how containers are listed,
+rewind.
+The command line wins over them.
+Under
+.B $XDG_CONFIG_HOME
+when that is set.
+.TP
+.I ~/.local/state/harbor/state.json
+The view, sort and grouping harbor was left with, restored at the next
+start unless the settings file has remember = false.
+Under
+.B $XDG_STATE_HOME
+when that is set.
+.TP
+.I ~/.local/state/harbor/crash\-*.txt
+Written if harbor crashes: its version and where it was.
+Nothing is sent anywhere.
 .TP
 .I ~/.docker/config.json
 The current docker context, whose endpoint harbor uses.

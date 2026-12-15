@@ -21,7 +21,7 @@ func TestSandbox(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	l, _ := engine.Connect(ctx, "")
+	l, _ := engine.Connect(ctx, docker.Choice{})
 	if l == nil {
 		t.Fatal("no engine")
 	}

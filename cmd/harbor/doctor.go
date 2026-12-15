@@ -17,16 +17,16 @@ import (
 
 // doctor explains how harbor finds the engine, step by step, and what it
 // learns once connected. It returns the exit status.
-func doctor(host string, w io.Writer) int {
+func doctor(want docker.Choice, w io.Writer) int {
 	fmt.Fprintln(w, "harbor doctor: looking for a Docker engine, as the docker command would")
 	fmt.Fprintln(w)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second+engine.ConnectTimeout(host))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second+engine.ConnectTimeout(want))
 	defer cancel()
-	if h := os.Getenv("DOCKER_HOST"); h != "" && host == "" {
+	if h := os.Getenv("DOCKER_HOST"); h != "" && want.Flag == "" {
 		fmt.Fprintf(w, "  DOCKER_HOST is %s\n", h)
 	}
 	var client *docker.Client
-	for _, c := range docker.Candidates(host) {
+	for _, c := range docker.Candidates(want) {
 		fmt.Fprintf(w, "  %-58s %s\n", c.Socket, "("+c.Origin+")")
 		if !strings.HasPrefix(c.Socket, "/") { // another machine's, or not an address
 			cl, err := docker.Dial(ctx, c.Socket)
