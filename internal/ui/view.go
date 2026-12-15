@@ -171,6 +171,12 @@ func (m Model) footer() string {
 		case modeInside:
 			hints = []string{chrome.Hint("←→", "part"), chrome.Hint("↑↓", "scroll"), chrome.Hint("v", "secrets"), chrome.Hint("o", "overview"),
 				chrome.Hint("l", "logs"), chrome.Hint("esc", "back"), chrome.Hint("q", "quit")}
+		case modeFiles:
+			hints = []string{chrome.Hint("↑↓", "select"), chrome.Hint("enter", "open"), chrome.Hint("←", "up"), chrome.Hint("S", "save here"),
+				chrome.Hint("esc", "back"), chrome.Hint("q", "quit")}
+			if b := m.detail.files; b != nil && b.file != nil {
+				hints = []string{chrome.Hint("↑↓", "scroll"), chrome.Hint("S", "save here"), chrome.Hint("esc", "close the file"), chrome.Hint("q", "quit")}
+			}
 		case modeInspect:
 			hints = []string{chrome.Hint("↑↓", "scroll"), chrome.Hint("o", "overview"), chrome.Hint("l", "logs"),
 				chrome.Hint("esc", "back"), chrome.Hint("q", "quit")}

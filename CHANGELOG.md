@@ -5,9 +5,16 @@ versions follow [Semantic Versioning](https://semver.org/); below v1, minor vers
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
 ### Added
 - `harbor why NAME`: why a container died, keeps restarting or is slow, with its last events and log lines, without
   the UI. Without a name, what needs attention across all of them. Its exit status says whether something is wrong.
+- Files (`b`): browse a container's files, read text, and save a file or a directory to your machine, whether or not it
+  runs or has a shell.
+- Limits (`u`): change a container's CPU and memory limits without restarting it, after a preview. A memory limit that
+  would make the kernel kill it at once is refused.
+- The live tests ran on a cgroup v1 kernel again, with limits and files. fish completions were run for the first time.
 
 ## [0.1.0] - 2026-12-15
 

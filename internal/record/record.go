@@ -748,6 +748,21 @@ func (p *Player) Changes(context.Context, string) (docker.Writable, error) {
 	return docker.Writable{}, ErrReplay
 }
 
+// StatFile implements engine.Source: files are not recorded.
+func (p *Player) StatFile(context.Context, string, string) (docker.File, error) {
+	return docker.File{}, ErrReplay
+}
+
+// ListDir implements engine.Source: files are not recorded.
+func (p *Player) ListDir(context.Context, string, string) (docker.Dir, error) {
+	return docker.Dir{}, ErrReplay
+}
+
+// Archive implements engine.Source: files are not recorded.
+func (p *Player) Archive(context.Context, string, string) (io.ReadCloser, error) {
+	return nil, ErrReplay
+}
+
 // InspectImage implements engine.Source.
 func (p *Player) InspectImage(_ context.Context, id string) (docker.ImageJSON, error) {
 	var v docker.ImageJSON

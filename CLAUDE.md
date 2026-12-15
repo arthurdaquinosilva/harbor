@@ -46,6 +46,9 @@ tuikit or a shared module if both apps need it.
 - A view's answer can arrive before the first reading (a remembered tab loads at startup): `m.snap` may be nil in
   message handlers. `TestStartInEveryView` covers each tab.
 - A new flag goes in the man page and all three completions; a new key in `helpGroups` and the palette's `commands`.
+- Podman answers 200 to what it ignores (`NanoCpus` in an update) and refuses stats for a stopped container: check the
+  result, not the status. Engines take a memory limit below usage and the kernel kills: `UpdateLimits` looks first.
+- Files: names come from the container's own `ls` when it runs and has one, otherwise from a bounded archive.
 - An address the user chose on another machine never falls back to a local engine.
 - Text from the engine (names, commands, logs, health output) goes through `sanitize` before it is drawn. Treat it
   as hostile; `make fuzz` runs the fuzz targets.

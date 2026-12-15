@@ -1,13 +1,10 @@
 package ui
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
@@ -197,7 +194,7 @@ func (m *Model) askSaveLog() tea.Cmd {
 				b.WriteString(m.plainLine(l, l.Time.UTC().Format(time.RFC3339Nano)) + "\n")
 			}
 			return func() tea.Msg {
-				full, err := saveLog(path, b.String())
+				full, _, err := saveNew(path, strings.NewReader(b.String()))
 				switch {
 				case errors.Is(err, fs.ErrExist):
 					return statusMsg{sanitize(path) + " exists: not saved, choose another name", true}
@@ -210,44 +207,21 @@ func (m *Model) askSaveLog() tea.Cmd {
 	return nil
 }
 
-// logFileName suggests a name with nothing in it a shell or a file system
-// would take for something else: container names are the engine's.
-func logFileName(name string, now time.Time) string {
-	clean := strings.Map(func(r rune) rune {
+// cleanName keeps the letters, digits and marks that no shell or file
+// system takes for something else.
+func cleanName(name string) string {
+	return strings.Map(func(r rune) rune {
 		if r == '-' || r == '_' || r == '.' || (r >= '0' && r <= '9') || (r|0x20 >= 'a' && r|0x20 <= 'z') {
 			return r
 		}
 		return '-'
 	}, name)
-	return strings.TrimLeft(clean, ".-") + now.Format("-20060102-150405") + ".log"
 }
 
-// saveLog writes a new file, for its owner only: logs hold what programs
-// let slip. It never overwrites.
-func saveLog(path, text string) (full string, err error) {
-	if rest, ok := strings.CutPrefix(path, "~/"); ok {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		path = filepath.Join(home, rest)
-	}
-	if full, err = filepath.Abs(path); err != nil {
-		return "", err
-	}
-	f, err := os.OpenFile(full, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return "", err
-	}
-	w := bufio.NewWriter(f)
-	_, err = w.WriteString(text)
-	if err == nil {
-		err = w.Flush()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	return full, err
+// logFileName suggests a name with nothing in it a shell or a file system
+// would take for something else: container names are the engine's.
+func logFileName(name string, now time.Time) string {
+	return strings.TrimLeft(cleanName(name), ".-") + now.Format("-20060102-150405") + ".log"
 }
 
 // copyLog puts the lines on the screen on the clipboard.

@@ -29,6 +29,7 @@ var helpGroups = []chrome.Group{
 		{Keys: "enter", Desc: "details: what happened, config, live usage"},
 		{Keys: "l", Desc: "logs"},
 		{Keys: "n", Desc: "inside: processes, changed files, health, environment"},
+		{Keys: "b", Desc: "browse its files, without a shell"},
 		{Keys: "i", Desc: "inspect (the raw JSON)"},
 		{Keys: "e", Desc: "open a shell inside (docker exec -it)"},
 		{Keys: "x", Desc: "stop, or start a stopped one"},
@@ -49,7 +50,9 @@ var helpGroups = []chrome.Group{
 		{Keys: "r d", Desc: "restart · take down"},
 	}},
 	{Title: "Container details", Items: []chrome.Binding{
-		{Keys: "o l n i", Desc: "overview · logs · inside · inspect"},
+		{Keys: "o l n b i", Desc: "overview · logs · inside · files · inspect"},
+		{Keys: "enter ←", Desc: "files: open · go up"},
+		{Keys: "S", Desc: "files: save here, a directory as a tar"},
 		{Keys: "← →", Desc: "inside: the part that scrolls"},
 		{Keys: "v", Desc: "inside and inspect: show or hide secrets"},
 		{Keys: "e", Desc: "shell"},
@@ -156,6 +159,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.goLive()
 		case m.detail != nil && m.detail.mode == modeLogs && m.detail.search != nil:
 			m.detail.search = nil
+		case m.detail != nil && m.detail.mode == modeFiles && m.detail.files != nil && m.detail.files.file != nil:
+			m.detail.files.file = nil
 		case m.detail != nil:
 			m.closeDetail()
 		case m.layersFocus:
@@ -300,6 +305,8 @@ func (m Model) containersKey(k string) (tea.Model, tea.Cmd) {
 		return m, m.openDetail(c, modeLogs)
 	case "n":
 		return m, m.openDetail(c, modeInside)
+	case "b":
+		return m, m.openDetail(c, modeFiles)
 	case "i":
 		return m, m.openDetail(c, modeInspect)
 	case "e":
@@ -418,7 +425,7 @@ func (m Model) detailKey(k string) (tea.Model, tea.Cmd) {
 	}
 	if d.proj != "" { // a project's merged logs: no container to act on
 		switch k {
-		case "o", "l", "n", "i", "e", "v", "x", "r", "p", "d", "K", "u":
+		case "o", "l", "n", "i", "e", "v", "x", "r", "p", "d", "K", "u", "b":
 			return m, nil
 		}
 	}
@@ -441,6 +448,8 @@ func (m Model) detailKey(k string) (tea.Model, tea.Cmd) {
 			d.reveal = !d.reveal
 		}
 		return m, nil
+	case "b":
+		return m, m.setMode(modeFiles)
 	case "i":
 		return m, m.setMode(modeInspect)
 	case "e":
@@ -477,6 +486,8 @@ func (m Model) detailKey(k string) (tea.Model, tea.Cmd) {
 		}
 	case modeInside:
 		return m.insideKey(k)
+	case modeFiles:
+		return m.filesKey(k)
 	case modeInspect:
 		rows := m.inspectRows()
 		if mv, ok := listMove(k, rows); ok {

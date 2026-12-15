@@ -31,6 +31,8 @@ func TestScreenshots(t *testing.T) {
 		{"search", "harbor: searching a log", "1 l s c h e c k o u t enter N"},
 		{"palette", "harbor: commands", "1 ctrl+p l o g"},
 		{"inside", "harbor: inside a container", "1 n"},
+		{"files", "harbor: a container's files", "1 b"},
+		{"limits", "harbor: new limits", "1 u backspace backspace backspace backspace 1 g enter"},
 		{"rewind", "harbor: rewind", "1 [ [ [ [ [ [ [ ["},
 		{"images", "harbor: image layers", "2 down down"},
 		{"volumes", "harbor: disk usage and volumes", "3"},

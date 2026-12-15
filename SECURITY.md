@@ -32,6 +32,8 @@ must never do more than you ask:
   reaching the remote engine through harbor, or harbor acting on an engine other than the one you chose, is in scope.
 - **Files harbor writes** (saved logs, recordings, crash reports, the session) are readable only by you and never
   replace an existing file you named. Saved logs are stripped of escape sequences, but not of secrets a program logged.
+- **Files from containers** are never unpacked: harbor shows text through the same filter as logs, and saves a file, or
+  a tar of a directory, only to the new file you name. A container that makes harbor write anywhere else is in scope.
 - **The shell** (`e`) runs `sh` in the container with your terminal attached; harbor must restore your terminal
   whatever the shell does.
 

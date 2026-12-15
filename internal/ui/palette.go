@@ -40,6 +40,7 @@ var commands = []command{
 	{name: "Copy the log lines on screen", keys: "l y", in: inLogs, key: "y"},
 	{name: "Log timestamps: time, date and milliseconds, none", keys: "l t", in: inLogs, key: "t"},
 	{name: "Inside: processes, changed files, health, environment", keys: "n", in: onContainer, key: "n"},
+	{name: "Browse the container's files", keys: "b", in: onContainer, key: "b"},
 	{name: "Inspect (the raw JSON)", keys: "i", in: onContainer, key: "i"},
 	{name: "Shell in the container", keys: "e", in: onContainer, key: "e"},
 	{name: "Stop or start the container", keys: "x", in: onContainer, key: "x"},

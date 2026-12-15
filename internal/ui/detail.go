@@ -30,6 +30,7 @@ const (
 	modeOverview detailMode = iota
 	modeLogs
 	modeInside
+	modeFiles
 	modeInspect
 )
 
@@ -60,6 +61,7 @@ type detail struct {
 	inspecting bool
 
 	inside *inside
+	files  *browser
 	reveal bool // show secrets in the environment
 }
 
@@ -144,6 +146,8 @@ func (m *Model) setMode(mode detailMode) tea.Cmd {
 		return m.startLogs()
 	case mode == modeInside:
 		return m.openInside()
+	case mode == modeFiles:
+		return m.openFiles()
 	case mode == modeInspect && d.inspect == nil && !d.inspecting:
 		d.inspecting = true
 		src, ctx, id := m.src, m.ctx, d.id
@@ -416,6 +420,8 @@ func (m Model) viewDetail(w, h int) string {
 		return m.viewLogs(w, h)
 	case modeInside:
 		return m.viewInside(w, h)
+	case modeFiles:
+		return m.viewFiles(w, h)
 	case modeInspect:
 		return m.viewInspect(w, h)
 	}
@@ -425,7 +431,7 @@ func (m Model) viewDetail(w, h int) string {
 // modeStrip names the detail's views, the current one bold, for a card's
 // info line.
 func modeStrip(cur detailMode) string {
-	names := []string{"o overview", "l logs", "n inside", "i inspect"}
+	names := []string{"o overview", "l logs", "n inside", "b files", "i inspect"}
 	var parts []string
 	for i, n := range names {
 		if detailMode(i) == cur {

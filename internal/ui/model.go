@@ -475,6 +475,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case insideMsg:
 		m.takeInside(msg)
 		return m, nil
+	case openedMsg:
+		m.takeOpened(msg)
 	case filesMsg:
 		m.takeFiles(msg)
 		return m, nil

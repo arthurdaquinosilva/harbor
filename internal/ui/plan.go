@@ -231,7 +231,7 @@ func (m Model) planOverflow() int {
 	bw, bh := m.bodySize()
 	_, tw, th, lw, lh := planLayout(bw, bh, len(m.plan.p.Items))
 	text, list := m.planTexts(tw, lw)
-	return max(0, len(text)-widget.CardBody(th), len(list)-widget.CardBody(lh))
+	return max(0, len(text)-widget.CardBody(th), len(list)-max(0, widget.CardBody(lh)))
 }
 
 // scrolled is the part of lines a card h tall shows from off, and, when

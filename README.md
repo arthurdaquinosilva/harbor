@@ -44,7 +44,7 @@ make install PREFIX=~/.local      # or without sudo, if ~/.local/bin is on your 
 | Engine                                        | Tested                                                          |
 |-----------------------------------------------|-----------------------------------------------------------------|
 | Docker Engine 29 (Linux, and colima on a Mac) | Yes                                                             |
-| Docker Engine 26 on cgroup v1 (Ubuntu 20.04)  | An earlier version of harbor; not since rewind and networks     |
+| Docker Engine 26 on cgroup v1 (Ubuntu 20.04)  | Yes                                                             |
 | Podman 6                                      | Yes                                                             |
 | Docker Desktop, OrbStack, Rancher Desktop     | Not yet: harbor looks for their sockets, and they serve the same API |
 
@@ -92,6 +92,15 @@ changes the timestamps, `S` saves the lines to a new file, and `y` copies the on
 
 ![Networks](docs/networks.svg)
 
+## Files
+
+`b` browses a container's files, starting in its working directory: `enter` opens a directory or shows a text file, `←`
+goes up, and `S` saves a file to your machine, or a directory as a tar. It works for stopped containers and for images
+without a shell. Where the container has an `ls`, harbor runs it for the names; otherwise it reads the directory as an
+archive, and says so when that is too large to list in full.
+
+![A container's files](docs/files.svg)
+
 ## Changing things
 
 `d` removes what is selected, `P` prunes what nothing uses, `p` in Images pulls, and `x`, `r`, `p` and `K` stop, start,
@@ -108,6 +117,23 @@ answering, the services that depend on it, and the docker command that does the 
 - **Deleting data for good takes another key**, `y` instead of `enter`: a volume is the only copy of what is in it.
 - **Sizes are as sure as the engine lets them be**: "at least" when images share layers with each other, "up to" when
   the build cache may keep some. `make test-sandbox` compares each promise with what a real engine then freed.
+
+### Limits
+
+`u` changes a running container's CPU and memory limits: write them like `1.5 cpus, 1g`. The preview says what that
+means for what it uses now, and nothing restarts. Engines accept a memory limit below what a container is using, and the
+kernel then kills it on the spot; harbor refuses to ask for that.
+
+![New limits](docs/limits.svg)
+
+## Why, without the UI
+
+```sh
+harbor why api      # why it died, restarts or is slow, with its last events and log lines
+harbor why          # what needs attention across all containers
+```
+
+It exits 0 when nothing is wrong, 1 when something is and 2 when it cannot tell, so a script can ask too.
 
 ## Rewind
 

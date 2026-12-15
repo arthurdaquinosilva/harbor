@@ -114,7 +114,7 @@ complete -c harbor -n "$ui" -a record -d 'record what the engine answers'
 complete -c harbor -n "$ui" -a replay -d 'play a recording back'
 complete -c harbor -n "$ui" -a config -d 'show or create settings'
 complete -c harbor -n "$ui" -a completion -d 'print a completion script'
-complete -c harbor -n "__fish_seen_subcommand_from why" -a "(docker ps -a --format '{{.Names}}' 2>/dev/null)"
+complete -c harbor -n "__fish_seen_subcommand_from why" -a "(command -q docker; and docker ps -a --format '{{.Names}}' 2>/dev/null)"
 complete -c harbor -n "__fish_seen_subcommand_from why; or $ui" -l demo -d 'show a made-up engine'
 complete -c harbor -n "$ui" -l tab -x -a '@TABS@' -d 'view at startup'
 complete -c harbor -n "$ui" -l record -r -F -d 'also record to a file'

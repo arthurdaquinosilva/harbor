@@ -12,6 +12,7 @@ package engine
 
 import (
 	"context"
+	"io"
 	"time"
 
 	"github.com/arthurdaquinosilva/harbor/internal/docker"
@@ -35,6 +36,10 @@ type Source interface {
 	// it changed on top of its image.
 	Top(ctx context.Context, id string) (docker.Processes, error)
 	Changes(ctx context.Context, id string) (docker.Writable, error)
+	// StatFile, ListDir and Archive read a container's files.
+	StatFile(ctx context.Context, id, name string) (docker.File, error)
+	ListDir(ctx context.Context, id, dir string) (docker.Dir, error)
+	Archive(ctx context.Context, id, name string) (io.ReadCloser, error)
 	Networks(ctx context.Context) ([]docker.Network, error)
 	// Do runs one operation, and returns the bytes it freed when the
 	// engine says.
