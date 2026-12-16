@@ -70,6 +70,10 @@ palette, distinguishable with any common colour\-vision deficiency) or mono
 .B NO_COLOR
 is set.
 .TP
+.BI \-\-cards " style"
+Cards: bordered (the default), or filled: on a background barely off the
+terminal\(aqs, instead of a border.
+.TP
 .BI \-\-tab " view"
 The view at startup: containers, images, volumes, networks, events or learn.
 .TP
@@ -161,9 +165,10 @@ change the speed.
 Flags:
 .BI \-\-speed " factor"
 (recorded seconds per second, at most 64),
-.B \-\-rewind
+.BR \-\-rewind ,
+.B \-\-theme
 and
-.BR \-\-theme .
+.BR \-\-cards .
 .TP
 .B harbor config
 Show where the settings file and the remembered session are, and what they
@@ -211,7 +216,7 @@ says otherwise.
 .SH FILES
 .TP
 .I ~/.config/harbor/config.toml
-Settings: the engine, interval, theme, mouse, how containers are listed,
+Settings: the engine, interval, theme, cards, mouse, how containers are listed,
 rewind.
 The command line wins over them.
 Under

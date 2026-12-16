@@ -53,6 +53,7 @@ type options struct {
 	interval time.Duration
 	debug    string
 	theme    string
+	cards    string
 	version  bool
 	doctor   bool
 	why      bool          // harbor why
@@ -79,6 +80,7 @@ type options struct {
 const (
 	defaultRewind = 30 * time.Minute
 	configUsage   = "settings `file`"
+	cardsUsage    = "card `style`: bordered, or filled (a background instead of a border)"
 	rewindUsage   = "keep this much of the recent past, for [ and ] (`duration`; 0 = off)"
 )
 
@@ -148,6 +150,7 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 	fs.DurationVar(&c.interval, "interval", 2*time.Second, "time between readings")
 	fs.StringVar(&c.debug, "debug", "", "log every API request to `file`")
 	fs.StringVar(&c.theme, "theme", "", "colour `theme`: "+strings.Join(style.Names(), ", ")+" (default dark; mono under NO_COLOR)")
+	fs.StringVar(&c.cards, "cards", "", cardsUsage)
 	fs.BoolVar(&c.version, "version", false, "print the version and exit")
 	fs.DurationVar(&c.rewind, "rewind", defaultRewind, rewindUsage)
 	fs.StringVar(&c.record, "record", "", "record what the engine answers to `file` while you watch")
@@ -203,6 +206,7 @@ func parseRecording(args []string, stderr io.Writer) (options, error) {
 		}
 		fs.Float64Var(&c.speed, "speed", 1, "recorded seconds per second")
 		fs.StringVar(&c.theme, "theme", "", "colour `theme`: "+strings.Join(style.Names(), ", "))
+		fs.StringVar(&c.cards, "cards", "", cardsUsage)
 		fs.DurationVar(&c.rewind, "rewind", defaultRewind, rewindUsage)
 		fs.BoolVar(&c.noMouse, "no-mouse", false, "leave the mouse to the terminal")
 	}
@@ -267,6 +271,9 @@ func (c *options) settle() error {
 	}
 	if !c.given["theme"] && os.Getenv("NO_COLOR") == "" {
 		c.theme = f.Theme
+	}
+	if !c.given["cards"] {
+		c.cards = f.Cards
 	}
 	if f.Mouse != nil && !*f.Mouse {
 		c.noMouse = true
@@ -335,6 +342,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runWhy(c, stdout, stderr)
 	case c.headless:
 		return runRecord(c, stderr)
+	}
+	if err := style.SetCards(c.cards); err != nil {
+		fmt.Fprintln(stderr, "harbor:", err)
+		return 2
 	}
 	if err := style.Configure(c.theme); err != nil {
 		fmt.Fprintln(stderr, "harbor:", err)

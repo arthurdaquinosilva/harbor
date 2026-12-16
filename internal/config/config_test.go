@@ -59,7 +59,7 @@ func TestTemplate(t *testing.T) {
 			b.WriteString(s + "\n")
 		}
 	}
-	if _, err := Parse(strings.NewReader(b.String())); err != nil || n != 10 {
+	if _, err := Parse(strings.NewReader(b.String())); err != nil || n != 11 {
 		t.Errorf("%d settings, %v", n, err)
 	}
 }

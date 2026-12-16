@@ -17,7 +17,7 @@ func runCompletion(shell string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "usage: harbor completion bash|zsh|fish")
 		return 2
 	}
-	io.WriteString(stdout, strings.NewReplacer("@TABS@", strings.Join(config.Tabs, " "), "@THEMES@", strings.Join(style.Names(), " ")).Replace(script))
+	io.WriteString(stdout, strings.NewReplacer("@TABS@", strings.Join(config.Tabs, " "), "@THEMES@", strings.Join(style.Names(), " "), "@CARDS@", strings.Join(style.CardStyles(), " ")).Replace(script))
 	return 0
 }
 
@@ -32,12 +32,13 @@ _harbor() {
     case "$prev" in
         --tab) COMPREPLY=($(compgen -W "@TABS@" -- "$cur")); return ;;
         --theme) COMPREPLY=($(compgen -W "@THEMES@" -- "$cur")); return ;;
+        --cards) COMPREPLY=($(compgen -W "@CARDS@" -- "$cur")); return ;;
         --record|--config|--debug) COMPREPLY=($(compgen -f -- "$cur")); return ;;
         --host|--interval|--duration|--speed|--rewind) return ;;
     esac
     case "$cmd" in
         record) COMPREPLY=($(compgen -W "--host --interval --duration --debug --config" -f -- "$cur")) ;;
-        replay) COMPREPLY=($(compgen -W "--speed --theme --rewind --no-mouse --config" -f -- "$cur")) ;;
+        replay) COMPREPLY=($(compgen -W "--speed --theme --cards --rewind --no-mouse --config" -f -- "$cur")) ;;
         why) COMPREPLY=($(compgen -W "--host --demo --config $(docker ps -a --format '{{.Names}}' 2>/dev/null)" -- "$cur")) ;;
         doctor) COMPREPLY=($(compgen -W "--host --config" -- "$cur")) ;;
         config) COMPREPLY=($(compgen -W "--init --config" -- "$cur")) ;;
@@ -46,7 +47,7 @@ _harbor() {
             if [[ $COMP_CWORD -eq 1 && "$cur" != -* ]]; then
                 COMPREPLY=($(compgen -W "doctor why record replay config completion" -- "$cur"))
             else
-                COMPREPLY=($(compgen -W "--host --demo --interval --tab --theme --rewind --record --config --no-state --no-mouse --debug --version --help" -- "$cur"))
+                COMPREPLY=($(compgen -W "--host --demo --interval --tab --theme --cards --rewind --record --config --no-state --no-mouse --debug --version --help" -- "$cur"))
             fi ;;
     esac
 }
@@ -73,6 +74,7 @@ _harbor() {
         '--interval[time between readings]:duration (e.g. 1s):'
         '--tab[view at startup]:view:(@TABS@)'
         '--theme[colour theme]:theme:(@THEMES@)'
+        '--cards[card style]:style:(@CARDS@)'
         '--rewind[how much of the past to keep]:duration (e.g. 30m, 0 = off):'
         '--record[also record to a file]:file:_files'
         '--config[settings file]:file:_files'
@@ -87,7 +89,7 @@ _harbor() {
     fi
     case $words[2] in
         record) _arguments '--host[the engine]:address:' '--interval[time between readings]:duration:' '--duration[stop after]:duration:' '--debug[log every API request]:file:_files' '--config[settings file]:file:_files' '*:file:_files' ;;
-        replay) _arguments '--speed[recorded seconds per second]:speed:' '--theme[colour theme]:theme:(@THEMES@)' '--rewind[how much of the past to keep]:duration:' '--no-mouse[disable mouse support]' '--config[settings file]:file:_files' '*:recording:_files' ;;
+        replay) _arguments '--speed[recorded seconds per second]:speed:' '--theme[colour theme]:theme:(@THEMES@)' '--cards[card style]:style:(@CARDS@)' '--rewind[how much of the past to keep]:duration:' '--no-mouse[disable mouse support]' '--config[settings file]:file:_files' '*:recording:_files' ;;
         why) _arguments '--host[the engine]:address:' '--demo[ask about a made-up engine]' '--config[settings file]:file:_files' '*:container:($(docker ps -a --format "{{.Names}}" 2>/dev/null))' ;;
         doctor) _arguments '--host[the engine]:address:' '--config[settings file]:file:_files' ;;
         config) _arguments '--init[create the settings file]' '--config[settings file]:file:_files' ;;
@@ -124,6 +126,7 @@ complete -c harbor -n "__fish_seen_subcommand_from record doctor why; or $ui" -l
 complete -c harbor -n "__fish_seen_subcommand_from record; or $ui" -l interval -x -d 'time between readings'
 complete -c harbor -n "__fish_seen_subcommand_from record; or $ui" -l debug -r -F -d 'log every API request'
 complete -c harbor -n "__fish_seen_subcommand_from replay; or $ui" -l theme -x -a '@THEMES@' -d 'colour theme'
+complete -c harbor -n "__fish_seen_subcommand_from replay; or $ui" -l cards -x -a '@CARDS@' -d 'card style'
 complete -c harbor -n "__fish_seen_subcommand_from replay; or $ui" -l rewind -x -d 'how much of the past to keep'
 complete -c harbor -n "__fish_seen_subcommand_from replay; or $ui" -l no-mouse -d 'disable mouse support'
 complete -c harbor -n "__fish_seen_subcommand_from record" -l duration -x -d 'stop after this long'

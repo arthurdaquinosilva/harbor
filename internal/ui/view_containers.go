@@ -57,7 +57,7 @@ func (m Model) containerRows() int {
 // many rows show.
 func (m Model) containerTableGeometry() (first, rows int) {
 	bw, bh := m.bodySize()
-	first = chrome.Top + 3 // border, padding, column titles
+	first = chrome.Top + widget.CardTop + 1 // the card's top, column titles
 	if happH, _, _ := m.containersLayout(bw, bh); happH > 0 {
 		first += happH + layout.GapY
 	}

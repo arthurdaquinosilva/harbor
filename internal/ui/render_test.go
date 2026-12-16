@@ -176,6 +176,15 @@ var screens = []struct{ name, keys string }{
 
 // Every view must fill every terminal size exactly, in every theme.
 func TestFramesFitTerminal(t *testing.T) {
+	for _, cards := range style.CardStyles() {
+		t.Run(cards, func(t *testing.T) {
+			frametest.WithCards(t, cards)
+			testFramesFitTerminal(t)
+		})
+	}
+}
+
+func testFramesFitTerminal(t *testing.T) {
 	for _, theme := range style.Names() {
 		frametest.WithTheme(t, theme, termenv.TrueColor)
 		for _, sz := range frametest.Sizes {
@@ -224,6 +233,15 @@ func TestTabClicks(t *testing.T) {
 
 // A click on a container's row selects it, where the row is drawn.
 func TestRowClick(t *testing.T) {
+	for _, cards := range style.CardStyles() {
+		t.Run(cards, func(t *testing.T) {
+			frametest.WithCards(t, cards)
+			testRowClick(t)
+		})
+	}
+}
+
+func testRowClick(t *testing.T) {
 	m := demoModel(120, 36)
 	first, _ := m.containerTableGeometry()
 	lines := strings.Split(m.View(), "\n")
