@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/); below v1, minor vers
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-16
+
 ### Fixed
 - A container's views could be reached only by keys that nothing on screen named. The strip of views now shows them
   (`o overview · l logs · n inside · b files · i inspect`) where there is room, `tab` and `shift+tab` go to the next
