@@ -169,8 +169,8 @@ func (m Model) footer() string {
 			hints = []string{chrome.Hint("↑↓", "scroll"), chrome.Hint("f", "follow"), chrome.Hint("/", "filter"),
 				chrome.Hint("s", "search"), chrome.Hint("S", "save"), chrome.Hint("esc", "back"), chrome.Hint("q", "quit")}
 		case modeInside:
-			hints = []string{chrome.Hint("←→", "part"), chrome.Hint("↑↓", "scroll"), chrome.Hint("v", "secrets"), chrome.Hint("o", "overview"),
-				chrome.Hint("l", "logs"), chrome.Hint("esc", "back"), chrome.Hint("q", "quit")}
+			hints = []string{chrome.Hint("←→", "part"), chrome.Hint("↑↓", "scroll"), chrome.Hint("v", "secrets"), chrome.Hint("tab", "next view"),
+				chrome.Hint("esc", "back"), chrome.Hint("q", "quit")}
 		case modeFiles:
 			hints = []string{chrome.Hint("↑↓", "select"), chrome.Hint("enter", "open"), chrome.Hint("←", "up"), chrome.Hint("S", "save here"),
 				chrome.Hint("esc", "back"), chrome.Hint("q", "quit")}
@@ -178,10 +178,10 @@ func (m Model) footer() string {
 				hints = []string{chrome.Hint("↑↓", "scroll"), chrome.Hint("S", "save here"), chrome.Hint("esc", "close the file"), chrome.Hint("q", "quit")}
 			}
 		case modeInspect:
-			hints = []string{chrome.Hint("↑↓", "scroll"), chrome.Hint("o", "overview"), chrome.Hint("l", "logs"),
+			hints = []string{chrome.Hint("↑↓", "scroll"), chrome.Hint("tab", "next view"),
 				chrome.Hint("esc", "back"), chrome.Hint("q", "quit")}
 		default:
-			hints = []string{chrome.Hint("l", "logs"), chrome.Hint("n", "inside"), chrome.Hint("e", "shell"),
+			hints = []string{chrome.Hint("tab", "next view"), chrome.Hint("e", "shell"),
 				chrome.Hint("x", "stop/start"), chrome.Hint("d", "remove"), chrome.Hint("esc", "back"), chrome.Hint("q", "quit")}
 		}
 	default:

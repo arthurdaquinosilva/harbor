@@ -197,7 +197,7 @@ func (m Model) insidePart(part int) (lines []string, rows int) {
 func (m Model) viewInside(w, h int) string {
 	d := m.detail
 	if m.rewound() {
-		return widget.Card(sanitize(d.name)+" inside", modeStrip(modeInside), append([]string{""}, muted("Processes, files and health checks are read live, and are not kept for rewind. Press esc to return to live.", widget.CardInner(w))...), w, h, true)
+		return widget.Card(sanitize(d.name)+" inside", withModes(modeInside, sanitize(d.name)+" inside", "", w), append([]string{""}, muted("Processes, files and health checks are read live, and are not kept for rewind. Press esc to return to live.", widget.CardInner(w))...), w, h, true)
 	}
 	in := d.inside
 	all, size := m.insideLayout(w, h)
@@ -212,10 +212,7 @@ func (m Model) viewInside(w, h int) string {
 				info = shown + sep() + info
 			}
 		} else if part == partHealth {
-			if shown != "" {
-				info += sep()
-			}
-			info += modeStrip(modeInside)
+			info = withModes(modeInside, title, shown, size[part][0])
 		}
 		return widget.Card(title, info, lines, size[part][0], size[part][1], part == in.part)
 	}

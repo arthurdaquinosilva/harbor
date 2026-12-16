@@ -2,6 +2,7 @@ package ui
 
 import (
 	"maps"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -51,6 +52,7 @@ var helpGroups = []chrome.Group{
 	}},
 	{Title: "Container details", Items: []chrome.Binding{
 		{Keys: "o l n b i", Desc: "overview · logs · inside · files · inspect"},
+		{Keys: "tab", Desc: "the next of those views (shift+tab: the one before)"},
 		{Keys: "enter ←", Desc: "files: open · go up"},
 		{Keys: "S", Desc: "files: save here, a directory as a tar"},
 		{Keys: "← →", Desc: "inside: the part that scrolls"},
@@ -176,9 +178,16 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "1", "2", "3", "4", "5", "6":
 		return m, m.switchTab(tab(k[0] - '1'))
-	case "tab":
-		return m, m.switchTab((m.tab + 1) % numTabs)
-	case "shift+tab":
+	case "tab", "shift+tab":
+		if d := m.detail; d != nil && d.proj == "" && !m.help && !m.learning && m.menu == nil && m.plan == nil && m.snap != nil {
+			if k == "tab" {
+				return m, m.nextMode(1)
+			}
+			return m, m.nextMode(-1)
+		}
+		if k == "tab" {
+			return m, m.switchTab((m.tab + 1) % numTabs)
+		}
 		return m, m.switchTab((m.tab + numTabs - 1) % numTabs)
 	case " ":
 		m.paused = !m.paused
@@ -518,6 +527,13 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.plan != nil || m.menu != nil || m.learning || m.palette != nil {
 		return m, nil
+	}
+	if d := m.detail; d != nil && d.proj == "" && !m.help && m.snap != nil {
+		if lines := strings.Split(m.View(), "\n"); msg.Y < len(lines) {
+			if mode, ok := modeAt(lines[msg.Y], msg.X); ok {
+				return m, m.setMode(mode)
+			}
+		}
 	}
 	// Clicking a container's row selects it; clicking it again opens it.
 	if m.tab == tabContainers && m.detail == nil && !m.help && m.snap != nil {

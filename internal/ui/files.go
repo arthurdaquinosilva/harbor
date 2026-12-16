@@ -346,21 +346,17 @@ func (m Model) viewFiles(w, h int) string {
 	b := d.files
 	inner := widget.CardInner(w)
 	title := sanitize(d.name) + " files"
-	strip := ""
-	if w >= 110 {
-		strip = modeStrip(modeFiles)
-	}
-	if m.rewound() {
-		return widget.Card(title, strip, append([]string{""}, muted("Files are read live, and are not kept for rewind. Press esc to return to live.", inner)...), w, h, true)
-	}
 	info := func(parts ...string) string {
 		var out []string
-		for _, p := range append(parts, strip) {
+		for _, p := range parts {
 			if p != "" {
 				out = append(out, p)
 			}
 		}
-		return strings.Join(out, sep())
+		return withModes(modeFiles, title, strings.Join(out, sep()), w)
+	}
+	if m.rewound() {
+		return widget.Card(title, info(), append([]string{""}, muted("Files are read live, and are not kept for rewind. Press esc to return to live.", inner)...), w, h, true)
 	}
 	opening := ""
 	if b.opening != "" {
@@ -391,9 +387,9 @@ func (m Model) viewFiles(w, h int) string {
 	}
 	switch {
 	case b.err != nil:
-		return widget.Card(title, strip, append([]string{""}, whyNot(b.err, inner)...), w, h, true)
+		return widget.Card(title, info(), append([]string{""}, whyNot(b.err, inner)...), w, h, true)
 	case b.dir == "":
-		return widget.Card(title, strip, append([]string{""}, muted("reading "+sanitize(b.opening)+" …", inner)...), w, h, true)
+		return widget.Card(title, info(), append([]string{""}, muted("reading "+sanitize(b.opening)+" …", inner)...), w, h, true)
 	}
 	count := style.S.Muted.Render(fmt.Sprintf("%d %s", len(b.list), plural(len(b.list), "entry", "entries")))
 	if b.partial {
@@ -452,5 +448,6 @@ func (m Model) viewFiles(w, h int) string {
 			return st.Render(text)
 		},
 	}
-	return t.Render(sanitize(d.name)+" "+format.Truncate(sanitize(b.dir), max(10, w/2)), info(opening, count), w, h, true)
+	title = sanitize(d.name) + " " + format.Truncate(sanitize(b.dir), max(10, w/2))
+	return t.Render(title, info(opening, count), w, h, true)
 }

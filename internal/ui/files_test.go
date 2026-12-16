@@ -8,6 +8,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/arthurdaquinosilva/tuikit/layout"
 )
 
 func TestBrowseFiles(t *testing.T) {
@@ -110,4 +115,33 @@ func TestIsBinary(t *testing.T) {
 			t.Errorf("%q: %v", in, !want)
 		}
 	}
+}
+
+func TestSwitchViews(t *testing.T) {
+	m := press(demoModel(160, 48), "1", "enter").(Model)
+	if !strings.Contains(ansi.Strip(m.View()), "o overview · l logs · n inside · b files · i inspect") {
+		t.Fatal("the strip does not name the keys")
+	}
+	for _, want := range []detailMode{modeLogs, modeInside, modeFiles, modeInspect, modeOverview} {
+		if m = press(m, "tab").(Model); m.detail.mode != want {
+			t.Fatalf("tab leads to %d, not %d", m.detail.mode, want)
+		}
+	}
+	if m = press(m, "shift+tab").(Model); m.detail.mode != modeInspect {
+		t.Errorf("shift+tab leads to %d", m.detail.mode)
+	}
+	// A click on a name opens that view.
+	lines := strings.Split(m.View(), "\n")
+	for y, l := range lines {
+		plain := ansi.Strip(l)
+		if i := strings.Index(plain, "n inside"); i >= 0 && strings.Contains(plain, modeStripText) {
+			x := layout.Width(plain[:i]) + 3
+			mm, _ := m.Update(tea.MouseMsg{X: x, Y: y, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+			if mm.(Model).detail.mode != modeInside {
+				t.Errorf("a click on inside leads to %d", mm.(Model).detail.mode)
+			}
+			return
+		}
+	}
+	t.Error("no strip to click")
 }

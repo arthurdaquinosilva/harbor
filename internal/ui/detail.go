@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/arthurdaquinosilva/harbor/internal/docker"
 	"github.com/arthurdaquinosilva/harbor/internal/engine"
@@ -428,19 +429,76 @@ func (m Model) viewDetail(w, h int) string {
 	return m.viewOverview(c, w, h)
 }
 
-// modeStrip names the detail's views, the current one bold, for a card's
-// info line.
+// modeNames are a container's views, in order, each after its key.
+var modeNames = []string{"o overview", "l logs", "n inside", "b files", "i inspect"}
+
+// modeStrip names the views with their keys, the current one in bold.
+// Its text is modeStripText, which a click looks for.
 func modeStrip(cur detailMode) string {
-	names := []string{"o overview", "l logs", "n inside", "b files", "i inspect"}
 	var parts []string
-	for i, n := range names {
+	for i, n := range modeNames {
+		key, name, _ := strings.Cut(n, " ")
 		if detailMode(i) == cur {
-			parts = append(parts, style.S.Bold.Render(n[2:]))
+			parts = append(parts, style.S.Key.Render(key)+" "+style.S.Bold.Render(name))
 		} else {
-			parts = append(parts, style.S.Muted.Render(n[2:]))
+			parts = append(parts, style.S.Key.Render(key)+" "+style.S.Muted.Render(name))
 		}
 	}
-	return strings.Join(parts, style.S.Faint.Render(" · "))
+	return strings.Join(parts, style.S.Faint.Render(modeSep))
+}
+
+const modeSep = " · "
+
+// withModes adds the strip to a card's info, for a card of width w titled
+// title: with the keys if they fit, otherwise the names alone, otherwise
+// not at all. What info says comes first, and is never dropped for it.
+func withModes(cur detailMode, title, info string, w int) string {
+	room := w - layout.Width(title) - 8 // the corners, and a space around both
+	var names []string
+	for i, n := range modeNames {
+		_, name, _ := strings.Cut(n, " ")
+		if detailMode(i) == cur {
+			names = append(names, style.S.Bold.Render(name))
+		} else {
+			names = append(names, style.S.Muted.Render(name))
+		}
+	}
+	for _, strip := range []string{modeStrip(cur), strings.Join(names, style.S.Faint.Render(modeSep))} {
+		s := strip
+		if info != "" {
+			s = info + sep() + strip
+		}
+		if layout.Width(s) <= room {
+			return s
+		}
+	}
+	return info
+}
+
+var modeStripText = strings.Join(modeNames, modeSep)
+
+// modeAt is the view whose name is under column x of a line of the
+// screen, if the line shows the strip.
+func modeAt(line string, x int) (detailMode, bool) {
+	plain := ansi.Strip(line)
+	i := strings.Index(plain, modeStripText)
+	if i < 0 {
+		return 0, false
+	}
+	col := layout.Width(plain[:i])
+	for m, n := range modeNames {
+		if x >= col && x < col+len(n) {
+			return detailMode(m), true
+		}
+		col += len(n) + len(modeSep)
+	}
+	return 0, false
+}
+
+// nextMode is the view after the current one, or before it.
+func (m *Model) nextMode(d int) tea.Cmd {
+	n := len(modeNames)
+	return m.setMode(detailMode((int(m.detail.mode) + d + n) % n))
 }
 
 func (m Model) viewOverview(c *engine.Container, w, h int) string {
@@ -459,7 +517,7 @@ func (m Model) viewOverview(c *engine.Container, w, h int) string {
 	if w >= 110 {
 		ws := layout.Split(w, 0.45, 0.55)
 		top = layout.Row(
-			widget.Card(c.Name(), modeStrip(modeOverview), facts, ws[0], topH, true),
+			widget.Card(c.Name(), withModes(modeOverview, c.Name(), "", ws[0]), facts, ws[0], topH, true),
 			m.happenedCard(c, findings, ws[1], topH))
 	} else {
 		need := len(m.findingLines(findings, widget.CardInner(w))) + widget.CardChrome + 4 // and a few events
@@ -467,7 +525,7 @@ func (m Model) viewOverview(c *engine.Container, w, h int) string {
 		happenedH = min(happenedH, topH-layout.GapY-widget.CardChrome-2)
 		factsH := topH - happenedH - layout.GapY
 		top = layout.Stack(
-			widget.Card(c.Name(), modeStrip(modeOverview), facts, w, factsH, true),
+			widget.Card(c.Name(), withModes(modeOverview, c.Name(), "", w), facts, w, factsH, true),
 			m.happenedCard(c, findings, w, happenedH))
 	}
 	if statsH == 0 {
@@ -766,12 +824,12 @@ func (m Model) viewLogs(w, h int) string {
 	if d.logFilter != "" {
 		info = append(info, style.S.Muted.Render("filter ")+style.FG(style.C.Yellow).Render(d.logFilter))
 	}
+	title := sanitize(d.name) + " logs"
 	if d.proj != "" {
 		info = append(info, style.S.Muted.Render(fmt.Sprintf("%d containers", len(d.sources))))
-	} else if w >= 100 { // the state and what is found come first
-		info = append(info, modeStrip(modeLogs))
+		return widget.Card(title, strings.Join(info, sep()), body, w, h, true)
 	}
-	return widget.Card(sanitize(d.name)+" logs", strings.Join(info, sep()), body, w, h, true)
+	return widget.Card(title, withModes(modeLogs, title, strings.Join(info, sep()), w), body, w, h, true)
 }
 
 // serviceName is a container's name in its project's logs, without the
@@ -876,7 +934,7 @@ func (m Model) viewInspect(w, h int) string {
 	if len(d.inspect) > rows {
 		info += sep() + style.S.Muted.Render(fmt.Sprintf("%d–%d of %d", d.inspOff+1, min(len(d.inspect), d.inspOff+rows), len(d.inspect)))
 	}
-	return widget.Card(d.name+" inspect", info+sep()+modeStrip(modeInspect), body, w, h, true)
+	return widget.Card(d.name+" inspect", withModes(modeInspect, d.name+" inspect", info, w), body, w, h, true)
 }
 
 // jsonLine mutes an indented JSON line's key, so values stand out.

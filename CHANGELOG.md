@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/); below v1, minor vers
 
 ## [Unreleased]
 
+### Fixed
+- A container's views could be reached only by keys that nothing on screen named. The strip of views now shows them
+  (`o overview · l logs · n inside · b files · i inspect`) where there is room, `tab` and `shift+tab` go to the next
+  and previous view, and a click on a name opens it. A narrow card no longer loses its own information to the strip.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added
