@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/); below v1, minor vers
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-17
+
 ### Fixed
 - A space separates a sorted column's title from its arrow: `CPU ▼`, `MEMORY ▼`, `SIZE ▼`. The MEMORY column is two
   cells wider, so its title is no longer cut when the containers are sorted by memory.
