@@ -88,7 +88,7 @@ func (m Model) imageTable(w, h int) string {
 	}
 	cols := []widget.Column{
 		{ID: imName, Title: "IMAGE", Width: 16, Flex: true},
-		{ID: imSize, Title: "SIZE▼", Active: true, Width: 8, Right: true},
+		{ID: imSize, Title: "SIZE ▼", Active: true, Width: 8, Right: true},
 		{ID: imBar, Width: 10, Prio: 3},
 		{ID: imAge, Title: "CREATED", Width: 9, Right: true, Prio: 2},
 		{ID: imUsed, Title: "USED BY", Width: 7, Right: true, Prio: 4},

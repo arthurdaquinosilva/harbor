@@ -385,3 +385,21 @@ func TestCgroupV1FileNamesFit(t *testing.T) {
 		}
 	}
 }
+
+// A sorted column's title ends in " ▼", and must not be cut.
+func TestSortArrowSpaced(t *testing.T) {
+	for _, s := range []sortKey{sortCPU, sortMem} {
+		m := demoModel(160, 40)
+		m.sortBy = s
+		frame := ansi.Strip(m.View())
+		want := map[sortKey]string{sortCPU: "CPU ▼", sortMem: "MEMORY ▼"}[s]
+		if !strings.Contains(frame, want) {
+			t.Errorf("sorted by %v: no %q in\n%s", s, want, frame)
+		}
+	}
+	for _, tab := range []string{"2", "3"} {
+		if frame := ansi.Strip(press(demoModel(160, 40), tab).View()); !strings.Contains(frame, "SIZE ▼") {
+			t.Errorf("tab %s: no \"SIZE ▼\"", tab)
+		}
+	}
+}

@@ -96,7 +96,7 @@ func (m Model) containerTable(w, h int) string {
 		{ID: ccImage, Title: "IMAGE", Width: 16, Prio: 4},
 		{ID: ccCpu, Title: "CPU", Width: 5, Right: true},
 		{ID: ccCpuBar, Width: 8, Prio: 6},
-		{ID: ccMem, Title: "MEMORY", Width: 6, Right: true},
+		{ID: ccMem, Title: "MEMORY", Width: 8, Right: true}, // room for "MEMORY ▼"
 		{ID: ccMemBar, Width: 8, Prio: 5},
 		{ID: ccLimit, Title: "LIMIT", Width: 6, Right: true, Prio: 7},
 		{ID: ccNet, Title: "NET I/O", Width: 7, Right: true, Prio: 8},
@@ -108,7 +108,7 @@ func (m Model) containerTable(w, h int) string {
 		for i := range cols {
 			if (s == sortCPU && cols[i].ID == ccCpu) || (s == sortMem && cols[i].ID == ccMem) {
 				cols[i].Active = true
-				cols[i].Title += "▼"
+				cols[i].Title += " ▼"
 			}
 		}
 	}

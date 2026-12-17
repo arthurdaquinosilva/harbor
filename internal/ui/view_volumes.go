@@ -177,7 +177,7 @@ func (m Model) volumeTable(w, h int) string {
 	}
 	cols := []widget.Column{
 		{ID: volName, Title: "VOLUME", Width: 16, Flex: true},
-		{ID: volSize, Title: "SIZE▼", Active: true, Width: 8, Right: true},
+		{ID: volSize, Title: "SIZE ▼", Active: true, Width: 8, Right: true},
 		{ID: volBar, Width: 10, Prio: 3},
 		{ID: volUsed, Title: "MOUNTED BY", Width: 22, Prio: 2},
 		{ID: volDriver, Title: "DRIVER", Width: 6, Prio: 4},
